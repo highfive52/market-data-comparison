@@ -1,0 +1,21 @@
+resources:
+  jobs:
+    bronze_ingestion_job:
+      name: "[dev] MDC - Provider Bronze Ingestion"
+
+      max_concurrent_runs: 1
+
+      tags:
+        project: mdc
+        workload: ingestion
+        layer: bronze
+
+      tasks:
+        - task_key: ingest_bronze
+          max_retries: 0
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.bronze_ingestion.id}
+            full_refresh: false
+            parameters:
+              run_id: "{{job.run_id}}"
+              ingested_at_ms: "{{job.start_time.timestamp_ms}}"

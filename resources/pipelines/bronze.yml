@@ -1,0 +1,23 @@
+resources:
+  pipelines:
+    bronze_ingestion:
+      name: "[dev] MDC - Provider Bronze Ingestion"
+
+      catalog: mdc_dev
+      schema: bronze
+
+      serverless: true
+      edition: ADVANCED
+      channel: CURRENT
+
+      continuous: false
+
+      libraries:
+        - file:
+            path: ../../pipelines/run_context.sql
+
+        - file:
+            path: ../../pipelines/bronze/alpaca_historical.py
+
+        - file:
+            path: ../../pipelines/bronze/yahoo_historical.py
