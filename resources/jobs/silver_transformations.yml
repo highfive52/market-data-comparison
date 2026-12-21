@@ -1,0 +1,21 @@
+resources:
+  jobs:
+    silver_transformations_job:
+      name: "[dev] MDC - Silver Transformations"
+
+      max_concurrent_runs: 1
+
+      tags:
+        project: mdc
+        workload: transformation
+        layer: silver
+
+      tasks:
+        - task_key: transform_silver
+          max_retries: 0
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.silver_transformations.id}
+            full_refresh: false
+            parameters:
+              run_id: "{{job.run_id}}"
+              ingested_at_ms: "{{job.start_time.timestamp_ms}}"

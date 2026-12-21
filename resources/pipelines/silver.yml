@@ -1,0 +1,20 @@
+resources:
+  pipelines:
+    silver_transformations:
+      name: "[dev] MDC - Silver Transformations"
+
+      catalog: mdc_dev
+      schema: silver
+
+      serverless: true
+      edition: ADVANCED
+      channel: CURRENT
+
+      continuous: false
+
+      libraries:
+        - file:
+            path: ../../pipelines/run_context.sql
+
+        - file:
+            path: ../../pipelines/silver/market_bars.py

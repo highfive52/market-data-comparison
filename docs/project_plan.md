@@ -4,7 +4,7 @@
 **Project:** `market-data-comparison`
 **Platform:** Databricks Lakehouse
 **Primary Technologies:** Python, Delta Lake, Unity Catalog, Auto Loader, Lakeflow Declarative Pipelines, dbt, Databricks SQL, Streamlit
-**Status:** In Development — Phase 2 Complete
+**Status:** In Development — Phases 1–3 Complete; Phase 4 Baseline Complete
 
 ---
 
@@ -17,13 +17,15 @@ The purpose of this project is to develop a Databricks-based market data platfor
 - **Alpaca Markets:** Market data using the IEX exchange feed.
 - **Yahoo Finance:** Market data collected through the Python `yfinance` library.
 
-The project will implement a Medallion Architecture consisting of Bronze, Silver, and Gold data layers. The architecture will support repeatable data ingestion, historical storage, standardized data transformations, and analytical comparisons between providers.
+The project implements a Medallion Architecture consisting of Bronze, Silver, and Gold data layers, preceded by raw file landing in Unity Catalog Volumes.
+
+The architecture supports repeatable data ingestion, historical storage, standardized data transformations, and analytical comparisons between providers.
 
 The resulting analytical data will be exposed through a multi-tab dashboard that allows users to monitor stock prices and trading volumes while evaluating differences between the two data sources.
 
-The project will demonstrate a practical implementation of a modern Databricks lakehouse, incorporating Python-based ingestion, Unity Catalog, Delta Lake, data engineering pipelines, analytical modeling, testing, and dashboard development.
+The project demonstrates a practical implementation of a modern Databricks lakehouse, incorporating Python-based ingestion, Unity Catalog, Delta Lake, data engineering pipelines, analytical modeling, testing, and dashboard development.
 
-Development will take place locally using WSL2, Git, and `uv`. Databricks will be the execution environment for application workloads, data processing, and application acceptance testing.
+Development takes place locally using WSL2, Git, and `uv`. Databricks is the execution environment for application workloads, data processing, and authoritative application acceptance testing.
 
 ## 1.2 Project Goals
 
@@ -31,7 +33,7 @@ The primary goals are:
 
 1. **Data Collection**
    - Develop independent Python connectors for Alpaca and Yahoo Finance.
-   - Retrieve one-minute stock OHLCV bars for a configured list of ten symbols.
+   - Retrieve one-minute stock OHLCV bars for a configured list of symbols.
    - Support repeatable ingestion of historical and recent market data.
 
 2. **Data Storage**
@@ -44,13 +46,14 @@ The primary goals are:
    - Preserve provider-native observations in Bronze.
    - Standardize provider-specific data structures in Silver.
    - Classify observations by trading session.
-   - Align observations using stock symbol and minute timestamp.
+   - Maintain historical versions of corrected market observations.
+   - Align observations using provider, stock symbol, interval, and minute timestamp.
    - Calculate percentage differences between provider prices and volumes.
    - Identify missing, unmatched, and potentially anomalous observations.
 
 4. **Analytics and Visualization**
    - Develop a multi-tab dashboard.
-   - Display price and volume information for the ten selected symbols.
+   - Display price and volume information for the configured symbols.
    - Compare price and volume differences between Alpaca and Yahoo Finance.
    - Provide visibility into ingestion status and data quality.
 
@@ -67,8 +70,8 @@ The primary goals are:
 |---|---|---|
 | M1 – Project Foundation | Repository, local development environment, Databricks configuration | Complete |
 | M2 – Data Connectors | Alpaca and Yahoo Finance connectors and historical landing workflows | Complete |
-| M3 – Bronze Layer | Provider-specific Bronze Delta tables | Not Started |
-| M4 – Silver Layer | Standardized, validated, and session-classified market data | Not Started |
+| M3 – Bronze Layer | Provider-specific Bronze Delta tables | Complete |
+| M4 – Silver Layer | Unified standardized, quality-checked, SCD2 market data | Baseline complete; behavioral tests pending |
 | M5 – Gold Layer | Provider comparison mart | Not Started |
 | M6 – Dashboard | Multi-tab market monitoring dashboard | Not Started |
 | M7 – Orchestration and Operationalization | Automated workloads, testing, scheduling, and operational documentation | Not Started |
@@ -86,7 +89,7 @@ The platform must collect one-minute stock market bars from two independent prov
 - Alpaca IEX market data.
 - Yahoo Finance market data.
 
-Both sources must support the same configured list of ten stock symbols.
+Both sources must support the configured list of stock symbols.
 
 ### BR-02: Historical Data Availability
 
@@ -119,7 +122,7 @@ The comparison must support analysis by:
 
 ### BR-05: Market Monitoring Dashboard
 
-The dashboard must provide a consolidated view of the ten selected symbols.
+The dashboard must provide a consolidated view of the selected stock symbols.
 
 Users must be able to visualize:
 
@@ -144,13 +147,14 @@ The system must distinguish missing data from legitimate zero-volume observation
 
 The platform must identify market observations by trading session.
 
-The initial classification will distinguish:
+The initial classification distinguishes:
 
 - Pre-market.
 - Regular trading session.
 - After-hours.
+- Outside defined sessions.
 
-Provider-specific session coverage must be preserved in the raw landing and Bronze layers. Session classification and any comparison-specific filtering will occur in Silver.
+Provider-specific session coverage must be preserved in raw landing and Bronze. Session classification and comparison-specific filtering occur downstream in Silver and Gold.
 
 Provider observations must not be discarded during extraction or raw landing merely to force equivalent row counts.
 
@@ -158,7 +162,7 @@ Provider observations must not be discarded during extraction or raw landing mer
 
 ### TR-01: Development Environment
 
-Local development will use:
+Local development uses:
 
 - Python 3.12.
 - `uv` for Python dependency and project management.
@@ -167,9 +171,9 @@ Local development will use:
 - Ruff for linting and formatting.
 - pytest for automated testing.
 
-The local environment will be used for source code development, dependency management, code quality checks, packaging, and deployment preparation.
+The local environment is used for source code development, dependency management, code quality checks, packaging, and deployment preparation.
 
-Databricks will be the execution environment for application workloads, data processing, and application acceptance testing. Automated application test execution is intended to take place in Databricks.
+Databricks is the execution environment for application workloads, data processing, and application acceptance testing.
 
 ### TR-02: Data Providers
 
@@ -193,7 +197,7 @@ Connectors return provider-native Pandas DataFrames. Cross-provider standardizat
 
 ### TR-03: Databricks Platform
 
-The solution will use:
+The solution uses:
 
 - Unity Catalog for data governance.
 - Unity Catalog Volumes for raw file landing.
@@ -207,7 +211,7 @@ The solution will use:
 
 ### TR-04: Environment and Catalog Architecture
 
-The project will use separate Unity Catalog catalogs for each deployment environment.
+The project uses separate Unity Catalog catalogs for each deployment environment.
 
 | Environment | Catalog |
 |---|---|
@@ -215,23 +219,23 @@ The project will use separate Unity Catalog catalogs for each deployment environ
 | QA | `mdc_qa` |
 | Production | `mdc_prod` |
 
-Each catalog will contain three schemas:
+Each catalog contains three schemas:
 
 | Schema | Responsibility |
 |---|---|
-| `bronze` | Raw provider data and landing-related Delta tables |
-| `silver` | Standardized and validated provider data |
+| `bronze` | Provider-specific Bronze data and raw landing Volume |
+| `silver` | Unified standardized and validated provider observations |
 | `gold` | Consumer-facing analytical products |
 
 The development catalog and schemas have been created. QA and production catalog provisioning will occur when those environments are introduced.
 
 ### TR-05: Data Architecture
 
-The project will implement three data layers, preceded by raw file landing in Unity Catalog Volumes.
+The project implements three data layers, preceded by raw file landing in Unity Catalog Volumes.
 
 **Raw Landing – Unity Catalog Volumes**
 
-Provider-specific Parquet files will be retained in a managed Unity Catalog Volume.
+Provider-specific Parquet files are retained in a managed Unity Catalog Volume.
 
 Responsibilities:
 
@@ -241,7 +245,7 @@ Responsibilities:
 - Support repeatable ingestion and reprocessing.
 - Provide the source files for Bronze ingestion.
 
-Initial landing location:
+Current landing location:
 
 ```text
 /Volumes/mdc_dev/bronze/raw_market_data/
@@ -251,46 +255,76 @@ Initial landing location:
 
 Separate provider-specific Delta tables:
 
-- `bronze_alpaca_bars`
-- `bronze_yfinance_bars`
+- `mdc_dev.bronze.alpaca_historical_bars`
+- `mdc_dev.bronze.yahoo_historical_bars`
 
 Responsibilities:
 
 - Ingest landed files using Auto Loader.
 - Preserve source observations.
-- Capture ingestion and file lineage metadata.
-- Retain provider-specific fields.
-- Support schema evolution and historical reprocessing.
-- Separate source extraction metadata from Bronze processing metadata.
+- Capture Bronze processing and source-file lineage.
+- Retain extraction run identifiers and timestamps.
+- Preserve provider-specific fields.
+- Support schema evolution and incremental ingestion.
 
-**Silver – Standardized Market Data**
+Bronze represents provider extraction observations rather than canonical market data. Repeated extraction runs are retained, even when they contain observations for the same business key.
 
-Separate provider-specific Delta tables:
+Auto Loader file-processing idempotency does not replace business-level duplicate or correction handling.
 
-- `silver_alpaca_bars`
-- `silver_yfinance_bars`
+**Silver – Unified Standardized Market Data**
+
+Primary table:
+
+`mdc_dev.silver.silver_market_bars`
+
+Silver combines both provider-specific Bronze sources into one standardized table while retaining `provider` as a dimension.
 
 Responsibilities:
 
 - Standardize column names and data types.
-- Normalize timestamps to UTC.
-- Apply data quality rules.
-- Identify and handle duplicate observations.
-- Establish consistent market-data schemas.
+- Normalize market timestamps to UTC.
+- Derive New York local timestamps and trading dates.
 - Classify observations by trading session.
-- Preserve relevant source and processing lineage.
+- Preserve meaningful provider-specific market attributes.
+- Apply data quality rules and record quality findings.
+- Maintain extraction, processing, and source-file lineage.
+- Maintain corrected observation history through Lakeflow AUTO CDC and SCD Type 2.
 
-The Silver layer will distinguish pre-market, regular-session, and after-hours observations. Classification will account for the relevant market timezone and trading calendar.
+Provider-specific fields are retained as nullable columns rather than discarded to enforce a lowest-common-denominator schema.
 
-Natural key:
+The standardized source is a temporary view, `standardized_market_bars`. It is not persisted as an additional Silver table.
 
-`symbol + interval + bar_timestamp_utc`
+**Silver business key:**
 
-Provider identity remains part of the overall dataset and can be included in shared multi-provider models.
+`provider + symbol + bar_interval + bar_timestamp_utc`
+
+Provider identity is part of the business key so that observations from different providers remain separate records.
+
+Lakeflow AUTO CDC manages SCD Type 2 history:
+
+- Exact repeats should not create new historical versions.
+- Changes to tracked market attributes should create a new version.
+- Prior versions are expired and retained.
+- The latest version remains current.
+
+**Trading-session classification**
+
+The initial clock-time classification uses `America/New_York`:
+
+| Session | Local time |
+|---|---|
+| Pre-market | 04:00–09:30 |
+| Regular | 09:30–16:00 |
+| After-hours | 16:00–20:00 |
+| Outside defined sessions | All other times |
+
+Intervals are half-open: 09:30 belongs to regular trading, and 16:00 belongs to after-hours.
+
+This is currently a clock-time classification, not a full exchange calendar. Holiday and early-close handling remains a potential enhancement.
 
 **Gold – Analytical Data Mart**
 
-Primary table:
+Planned primary model:
 
 `gold_market_data_comparison`
 
@@ -303,15 +337,15 @@ Responsibilities:
 - Support session-specific comparisons.
 - Provide dashboard-ready analytical data.
 
-Gold models should retain the underlying provider values alongside calculated differences.
+Gold models should retain underlying provider values alongside calculated differences.
 
 ### TR-06: Ingestion and Lineage Metadata
 
-The architecture distinguishes provider extraction metadata from downstream Bronze processing metadata.
+The architecture distinguishes provider extraction metadata from downstream processing metadata.
 
 **Extraction metadata**
 
-Added by the provider ingestion workflow before writing the Parquet files:
+Added by the provider ingestion workflow before writing Parquet files:
 
 - `ingestion_run_id`
 - `ingested_at_utc`
@@ -321,15 +355,24 @@ Added by the provider ingestion workflow before writing the Parquet files:
 
 Added or captured during Auto Loader ingestion:
 
-- `bronze_ingestion_ts`
-- `bronze_run_id`
-- `volume_file_name`
-- `volume_file_path`
-- `volume_file_modification_time`
+- `bronze_job_run_id`
+- `bronze_ingested_at_utc`
+- `source_file_path`
+- `source_file_name`
+- `source_file_modification_time`
 
-The original extraction metadata will remain available in Bronze so an observation can be traced back to its provider extraction and source file.
+**Silver metadata**
 
-Auto Loader file metadata should be used where appropriate rather than manually reconstructing file lineage in the Python ingestion jobs.
+Added during Silver processing:
+
+- `silver_job_run_id`
+- `silver_ingested_at_utc`
+
+The original extraction metadata and Bronze lineage remain available in Silver so an observation can be traced through the processing layers to its original extraction and source file.
+
+A shared `run_context.sql` temporary view supplies execution metadata to the pipelines. Each layer assigns its own aliases to distinguish processing context.
+
+Auto Loader file metadata is used where appropriate rather than manually reconstructing file lineage in the Python ingestion jobs.
 
 ### TR-07: Data Comparison Calculations
 
@@ -361,7 +404,7 @@ It will contain three primary tabs:
 
 **Tab 1 – Market Overview**
 
-- Display ten selected stock symbols.
+- Display selected stock symbols.
 - Show one-minute price charts.
 - Show trading volume charts.
 - Allow symbol and date filtering.
@@ -387,8 +430,6 @@ It will contain three primary tabs:
 
 ## 2.3 High-Level Data Flow
 
-The architecture follows a provider-independent ingestion model.
-
 ```text
               DATA PROVIDERS
               /            \
@@ -406,22 +447,28 @@ The architecture follows a provider-independent ingestion model.
             v               v
        AUTO LOADER / BRONZE DELTA
             |               |
-            v               v
-       SILVER ALPACA   SILVER YAHOO
-       Session Classification and Standardization
             \               /
              \             /
               v           v
-              GOLD MART
-                  |
-                  v
-             DATABRICKS SQL
-                  |
-                  v
+          STANDARDIZED SILVER VIEW
+                    |
+                    v
+            LAKEFLOW AUTO CDC
+                    |
+                    v
+          UNIFIED SILVER SCD2 TABLE
+                    |
+                    v
+              GOLD DATA MART
+                    |
+                    v
+              DATABRICKS SQL
+                    |
+                    v
            STREAMLIT DASHBOARD
 ```
 
-The two ingestion processes operate independently and converge in the Silver and Gold layers.
+The two ingestion processes operate independently and converge in the unified Silver layer.
 
 All ingestion, transformation, analytical processing, and application execution will take place in Databricks.
 
@@ -431,9 +478,9 @@ All ingestion, transformation, analytical processing, and application execution 
 
 ## 3.1 Implementation Plan
 
-Implementation will proceed incrementally, with each phase deployed and validated in the Databricks development environment before moving to the next.
+Implementation proceeds incrementally, with each phase deployed and validated in the Databricks development environment before moving to the next.
 
-Local development will produce source-controlled code and deployment artifacts. Databricks will execute the deployed workloads and application tests.
+Local development produces source-controlled code and deployment artifacts. Databricks executes the deployed workloads and authoritative application tests.
 
 ### Phase 1 – Project Foundation
 
@@ -458,32 +505,14 @@ Deliverable: Deployable project skeleton with a working cloud execution environm
 
 Develop independent connectors and provider-specific historical ingestion workflows.
 
-Alpaca connector and ingestion:
+Tasks:
 
-- Authenticate using API credentials stored in Databricks secrets.
-- Request one-minute historical stock bars.
-- Explicitly select the IEX feed.
-- Use raw adjustments.
-- Support multiple symbols.
-- Return provider-native Pandas DataFrames.
-- Add extraction metadata in the ingestion job.
-- Write Parquet files to a managed Unity Catalog Volume.
-
-Yahoo connector and ingestion:
-
-- Retrieve one-minute historical stock bars.
-- Support multiple symbols.
-- Handle provider limitations and missing data.
-- Return provider-native Pandas DataFrames.
-- Add extraction metadata in the ingestion job.
-- Write Parquet files to a managed Unity Catalog Volume.
-
-Additional tasks:
-
+- Implement Alpaca and Yahoo connectors.
+- Retrieve one-minute historical market data.
+- Add extraction metadata.
+- Write provider-specific Parquet files to a Unity Catalog Volume.
 - Package connector code as a Python wheel.
 - Deploy Databricks Jobs using Asset Bundles.
-- Parameterize environment-specific catalog, schema, and Volume settings.
-- Implement connector unit tests.
 - Validate live provider retrieval and landed files in Databricks.
 
 Deliverable: Provider-specific historical ingestion workflows that successfully land raw data in Unity Catalog Volumes.
@@ -492,42 +521,95 @@ Deliverable: Provider-specific historical ingestion workflows that successfully 
 
 Both provider connectors and ingestion workflows have been implemented, deployed, and executed successfully in Databricks. Both landed datasets passed Phase 2 validation.
 
-The connector unit-test suite contains tests for both providers. The complete local development check currently reports 13 passing tests. Databricks-based automated test execution remains part of the broader testing and operationalization work; local test results are not represented as cloud test execution.
-
 ### Phase 3 – Bronze Ingestion
 
-Implement independent Bronze ingestion workflows using Auto Loader and Lakeflow Declarative Pipelines.
+Implement provider-specific Bronze ingestion using Auto Loader and Lakeflow Declarative Pipelines.
 
 Tasks:
 
-- Create provider-specific Bronze ingestion pipelines.
+- Create provider-specific Bronze ingestion definitions.
 - Read Parquet files from Unity Catalog Volumes.
 - Configure Auto Loader schema inference and evolution.
 - Persist provider-specific records in Bronze Delta tables.
 - Capture Bronze processing and source-file metadata.
 - Preserve extraction run identifiers and timestamps.
-- Validate incremental ingestion behavior.
-- Execute ingestion and schema validation tests in Databricks.
+- Validate row counts, schema, and lineage in Databricks.
 
-Deliverable: Provider-specific Bronze Delta tables with source observations and technical ingestion lineage.
+Deliverable: Provider-specific Bronze Delta tables containing source observations and technical ingestion lineage.
+
+**Status: Complete**
+
+Implemented tables:
+
+- `mdc_dev.bronze.alpaca_historical_bars`
+- `mdc_dev.bronze.yahoo_historical_bars`
+
+The Bronze pipeline uses Auto Loader to ingest provider-specific raw Parquet files.
+
+The Phase 3 validation notebook completed successfully:
+
+- Total checks: 10
+- Passed: 10
+- Failed: 0
+
+The validation confirmed required schemas, metadata, source-to-Bronze row counts, and extraction-run lineage.
 
 ### Phase 4 – Silver Transformations
 
-Implement standardized transformations using Lakeflow Declarative Pipelines.
+Implement standardized transformations using Lakeflow Declarative Pipelines and native AUTO CDC.
 
 Tasks:
 
-- Read Bronze Delta tables.
-- Standardize schemas.
-- Normalize timestamps.
-- Classify pre-market, regular-session, and after-hours observations.
+- Read provider-specific Bronze Delta tables.
+- Standardize column names and data types.
+- Normalize timestamps to UTC.
+- Derive local timestamps and trading dates.
+- Classify trading sessions.
+- Preserve provider-specific market attributes.
 - Apply data quality rules.
-- Handle duplicate observations.
-- Identify missing and invalid observations.
-- Maintain standardized provider-level datasets.
-- Execute transformation and data quality tests in Databricks.
+- Retain extraction, Bronze, Silver, and file lineage.
+- Maintain SCD Type 2 history through AUTO CDC.
+- Validate the unified Silver table in Databricks.
 
-Deliverable: Queryable Silver Delta tables with standardized provider observations, trading-session classification, and validated transformation logic.
+Deliverable: Unified Silver Delta table with standardized provider observations, trading-session classification, data quality attributes, lineage, and SCD2 history.
+
+**Status: Baseline Complete; SCD2 Behavioral Tests Pending**
+
+Implemented target:
+
+`mdc_dev.silver.silver_market_bars`
+
+The two provider-specific Bronze sources feed a temporary standardized view, which supplies the source for the unified Silver AUTO CDC target.
+
+The baseline Silver validation notebook completed successfully:
+
+- Total checks: 28
+- Passed: 28
+- Failed: 0
+
+Validated baseline:
+
+| Provider | Current observations | Symbols |
+|---|---:|---:|
+| Alpaca | 3,176 | 8 |
+| Yahoo | 3,120 | 8 |
+| **Total** | **6,296** | **8 per provider** |
+
+Additional validation confirmed:
+
+- Complete and unique current business keys.
+- Populated SCD2 start sequences.
+- Correct initial SCD2 version accounting.
+- Populated extraction, Bronze, and Silver lineage.
+- Populated source-file lineage.
+- Known UTC-to-New-York timestamp conversions.
+- Derived timestamp and session fields.
+- Consistent quality and rescued-data indicators.
+- No persisted intermediate Silver source table.
+
+The initial load contains 6,296 current versions and zero historical versions.
+
+Before fully closing Phase 4, controlled tests must verify that exact duplicate observations do not create new versions and that changed market attributes create new SCD2 versions while preserving the previous values.
 
 ### Phase 5 – Gold Data Mart
 
@@ -537,7 +619,7 @@ Tasks:
 
 - Create provider staging models.
 - Align provider observations.
-- Join on symbol and minute timestamp.
+- Join on provider-independent comparison dimensions such as symbol, interval, and minute timestamp.
 - Support session-specific comparisons.
 - Calculate percentage differences.
 - Calculate absolute differences.
@@ -583,7 +665,7 @@ Deliverable: Operational development environment and documented runbook.
 
 ## 3.2 Implementation Data Flows
 
-The execution model will initially use scheduled batch ingestion.
+The execution model initially uses scheduled batch ingestion.
 
 **Alpaca ingestion flow**
 
@@ -603,7 +685,7 @@ Unity Catalog Volume / Parquet
 Auto Loader / Bronze Delta
         |
         v
-Silver Transformation
+Unified Silver Transformation
         |
         v
 Gold Comparison Mart
@@ -627,7 +709,7 @@ Unity Catalog Volume / Parquet
 Auto Loader / Bronze Delta
         |
         v
-Silver Transformation
+Unified Silver Transformation
         |
         v
 Gold Comparison Mart
@@ -678,7 +760,9 @@ Continuous streaming ingestion may be introduced as a future enhancement after t
 | Deployment | Databricks Asset Bundles |
 | Test execution | Databricks compute and Jobs |
 
-## 3.4 Proposed Repository Structure
+## 3.4 Repository Structure
+
+The repository is organized around provider connectors, ingestion Jobs, Lakeflow pipelines, validation notebooks, and deployment resources.
 
 ```text
 market-data-comparison/
@@ -687,20 +771,24 @@ market-data-comparison/
 │   └── market_data_comparison/
 │       ├── __init__.py
 │       ├── config/
-│       │   └── __init__.py
 │       ├── connectors/
-│       │   ├── __init__.py
 │       │   ├── alpaca.py
 │       │   └── yahoo.py
 │       └── jobs/
-│           ├── __init__.py
 │           ├── alpaca_historical.py
 │           └── yahoo_historical.py
 │
+├── pipelines/
+│   ├── run_context.sql
+│   ├── bronze/
+│   │   ├── alpaca_historical.py
+│   │   └── yahoo_historical.py
+│   └── silver/
+│       └── market_bars.py
+│
 ├── resources/
-│   └── jobs/
-│       ├── alpaca_historical.yml
-│       └── yahoo_historical.yml
+│   ├── jobs/
+│   └── pipelines/
 │
 ├── tests/
 │   ├── test_smoke.py
@@ -710,9 +798,13 @@ market-data-comparison/
 │
 ├── docs/
 │   ├── development/
-│   │   └── phase_2.md
+│   │   ├── phase_2.md
+│   │   ├── phase_3.md
+│   │   └── phase_4.md
 │   ├── validation/
-│   │   └── phase_2.py
+│   │   ├── phase_2.py
+│   │   ├── phase_3.py
+│   │   └── phase_4.py
 │   ├── architecture.md
 │   └── project_plan.md
 │
@@ -723,17 +815,17 @@ market-data-comparison/
 └── README.md
 ```
 
-The repository will expand as Bronze and Silver pipelines, dbt models, dashboard components, and additional Databricks resources are implemented.
+The repository will expand as Gold models, dashboard components, and additional Databricks resources are implemented.
 
 The `tests/` directory contains test source code. Automated application test execution is intended to use Databricks compute rather than the local development environment.
 
 ## 3.5 Development and Execution Environment
 
-Development will take place locally using WSL2 and Ubuntu, with Python dependencies managed by `uv`.
+Development takes place locally using WSL2 and Ubuntu, with Python dependencies managed by `uv`.
 
-Git will serve as the source of truth.
+Git serves as the source of truth.
 
-The local environment will be used for:
+The local environment is used for:
 
 - Writing and editing Python code.
 - Managing dependencies.
@@ -744,7 +836,7 @@ The local environment will be used for:
 - Validating Databricks Asset Bundle configuration.
 - Deploying application code and resources.
 
-Databricks will be the execution environment for:
+Databricks is the execution environment for:
 
 - Python application execution.
 - Automated application testing.
@@ -765,15 +857,15 @@ Databricks will be the execution environment for:
 
 # 4. TESTING
 
-Testing will be performed at three levels: unit, integration, and user acceptance.
+Testing is performed at three levels: unit, integration, and user acceptance.
 
-Databricks is the intended execution environment for application tests and acceptance testing. Local development checks are used for code quality and development feedback and are not a substitute for cloud validation.
+Databricks is the intended execution environment for application tests and acceptance testing. Local development checks provide code quality and development feedback and are not a substitute for cloud validation.
 
 ## 4.1 Unit Testing
 
-Unit testing will validate individual Python components and transformation logic.
+Unit testing validates individual Python components and transformation logic.
 
-Test code will be developed locally and maintained in Git. The configured cloud testing workflow will execute application tests in Databricks.
+Test code is developed locally and maintained in Git. The configured cloud testing workflow will execute application tests in Databricks.
 
 ### Connector Tests
 
@@ -805,6 +897,7 @@ Yahoo:
 - OHLC validation.
 - Volume validation.
 - Duplicate identification.
+- SCD2 version behavior.
 - Percentage difference calculations.
 - Null and zero denominator handling.
 
@@ -812,7 +905,7 @@ Testing should use mocked provider responses wherever practical to avoid unneces
 
 ## 4.2 Integration Testing
 
-Integration testing will validate the interaction between components and the Databricks environment.
+Integration testing validates the interaction between components and the Databricks environment.
 
 ### Provider Integration
 
@@ -834,10 +927,13 @@ Integration testing will validate the interaction between components and the Dat
 
 - Verify Bronze-to-Silver transformations.
 - Confirm standardization of both provider datasets.
-- Validate duplicate handling.
+- Validate unified business keys.
+- Verify SCD2 exact-repeat behavior.
+- Verify SCD2 correction behavior.
 - Verify trading-session classification.
 - Validate data quality rules.
 - Confirm timestamps align correctly.
+- Confirm provider-specific attributes are preserved.
 
 ### Gold Integration
 
@@ -854,7 +950,7 @@ Integration testing will validate the interaction between components and the Dat
 - Validate filters and chart behavior.
 - Confirm all three tabs display the correct analytical results.
 
-Integration tests will execute in Databricks using deployed application components, configured data resources, and appropriate compute.
+Integration tests execute in Databricks using deployed application components, configured data resources, and appropriate compute.
 
 ## 4.3 User Acceptance Testing (UAT)
 
@@ -868,7 +964,7 @@ Acceptance criteria:
 
 - Alpaca returns IEX observations.
 - Yahoo returns one-minute observations.
-- All ten configured symbols are supported.
+- All configured symbols are supported.
 - Data is persisted successfully.
 
 ### UAT-02: Historical Data Storage
@@ -887,7 +983,7 @@ Acceptance criteria:
 
 Acceptance criteria:
 
-- All ten symbols are displayed.
+- All configured symbols are displayed.
 - Price charts show the expected observations.
 - Volume charts show the expected observations.
 - Date and symbol filters operate correctly.
@@ -1026,7 +1122,7 @@ data.parquet
 |---|---|
 | Provider | Yahoo Finance |
 | Interval | 1 minute |
-| Date range | December 18–19, 2026 (end exclusive) |
+| Trading date | December 18, 2026 |
 | Symbols | AAPL, AMD, AMZN, GOOGL, META, MSFT, NVDA, TSLA |
 | Rows landed | 3,120 |
 | Output format | Parquet |
@@ -1079,9 +1175,9 @@ The 56-row difference is understood to result from differing market-session cove
 
 This is an expected provider-data difference, not a landing failure.
 
-The project deliberately preserves provider-native observations in Volume and Bronze. Silver will classify observations into pre-market, regular-session, and after-hours categories so downstream comparisons can apply consistent session filters.
+The project deliberately preserves provider-native observations in Volume and Bronze. Silver classifies observations into trading sessions so downstream comparisons can apply consistent session filters.
 
-No observations will be discarded or normalized at the raw landing boundary to force equal row counts.
+No observations are discarded or normalized at the raw landing boundary to force equal row counts.
 
 ### Connector unit tests
 
@@ -1116,13 +1212,217 @@ These results confirm the current local test suite passes. They are not represen
 - [x] Connector unit-test implementation.
 - [x] Documentation of provider session-coverage differences.
 
-## 5.3 Subsequent Phases
+## 5.3 Phase 3 — Bronze Ingestion
+
+**Status: Complete**
+
+Implemented provider-specific Bronze tables:
+
+- `mdc_dev.bronze.alpaca_historical_bars`
+- `mdc_dev.bronze.yahoo_historical_bars`
+
+The Bronze pipeline uses Auto Loader to incrementally ingest Parquet files from the Unity Catalog Volume.
+
+### Bronze implementation
+
+- Provider-specific ingestion definitions.
+- Auto Loader schema inference and evolution.
+- Rescued-data column support.
+- Source-file path, name, and modification-time metadata.
+- Bronze execution identifiers and timestamps.
+- Preservation of provider extraction metadata.
+- Repeatable ingestion of separate extraction runs.
+
+A shared `run_context.sql` temporary view supplies pipeline execution metadata. Bronze maps the shared context to:
+
+- `bronze_job_run_id`
+- `bronze_ingested_at_utc`
+
+This keeps Bronze processing lineage distinct from the original extraction metadata.
+
+### Bronze validation
+
+Validation notebook:
+
+`docs/validation/phase_3.py`
+
+The notebook executed successfully in Databricks.
+
+```text
+Total checks: 10
+Passed: 10
+Failed: 0
+Phase 3 Bronze validation completed successfully.
+```
+
+The validation confirmed:
+
+- Required provider-specific Bronze columns.
+- Provider-specific market attributes.
+- Extraction and Bronze metadata.
+- Source-to-Bronze row counts.
+- Ingestion-run lineage.
+
+### Phase 3 deliverables
+
+- [x] Alpaca Bronze table.
+- [x] Yahoo Bronze table.
+- [x] Auto Loader ingestion.
+- [x] Schema evolution configuration.
+- [x] Rescued-data support.
+- [x] Source-file lineage.
+- [x] Bronze execution metadata.
+- [x] Databricks validation notebook.
+- [x] All 10 Bronze validation checks passed.
+
+## 5.4 Phase 4 — Silver Transformations
+
+**Status: Baseline Complete; SCD2 Behavioral Tests Pending**
+
+The Silver implementation combines both provider-specific Bronze sources into a unified standardized market-data table.
+
+### Silver target
+
+```text
+mdc_dev.silver.silver_market_bars
+```
+
+### Standardization
+
+The Silver pipeline:
+
+- Reads Alpaca and Yahoo Bronze tables.
+- Projects provider-specific fields into a common schema.
+- Retains meaningful provider-specific market attributes.
+- Normalizes timestamps to UTC.
+- Derives New York local timestamps and trading dates.
+- Classifies observations by trading session.
+- Adds data-quality attributes.
+- Preserves extraction, Bronze, Silver, and source-file lineage.
+
+Provider-specific fields are represented as nullable columns in the unified table.
+
+### Silver architecture
+
+The implementation uses:
+
+```text
+Alpaca Bronze ──┐
+                ├──> standardized_market_bars (temporary view)
+Yahoo Bronze ───┘                 |
+                                  v
+                         Lakeflow AUTO CDC
+                                  |
+                                  v
+                    silver_market_bars (SCD2)
+```
+
+There is no persisted `silver_market_bars_source` intermediate table.
+
+### Business key and history
+
+The Silver business key is:
+
+```text
+provider + symbol + bar_interval + bar_timestamp_utc
+```
+
+Lakeflow AUTO CDC manages SCD Type 2 history.
+
+The sequence uses provider extraction time, with Bronze processing time as a secondary ordering value.
+
+Tracked market attributes include:
+
+- OHLCV.
+- Trade count.
+- VWAP.
+- Adjusted close.
+- Dividends.
+- Stock splits.
+- Provider feed.
+- Adjustment.
+
+Ingestion metadata, processing metadata, file lineage, derived fields, and quality fields do not independently create new market-data versions.
+
+### Baseline validation
+
+Validation notebook:
+
+`docs/validation/phase_4.py`
+
+The notebook executed successfully in Databricks.
+
+```text
+Total checks: 28
+Passed: 28
+Failed: 0
+
+Silver target: mdc_dev.silver.silver_market_bars
+Total SCD2 versions: 6,296
+Current versions: 6,296
+Historical versions: 0
+
+Phase 4 Silver validation completed successfully.
+```
+
+### Validated baseline observations
+
+| Provider | Total versions | Current versions | Historical versions | Symbols |
+|---|---:|---:|---:|---:|
+| Alpaca | 3,176 | 3,176 | 0 | 8 |
+| Yahoo | 3,120 | 3,120 | 0 | 8 |
+| **Total** | **6,296** | **6,296** | **0** | **8 per provider** |
+
+All 6,296 initial observations were valid. No rescued records were present.
+
+The validation also confirmed:
+
+- Required standardized and provider-specific columns.
+- SCD2 start and end columns.
+- Complete business keys.
+- One current version per business key.
+- Populated SCD2 start sequences.
+- Populated extraction, Bronze, and Silver lineage.
+- Populated source-file lineage.
+- Known UTC-to-New-York timestamp conversions.
+- Derived timestamp and session fields.
+- Consistent quality and rescued-data indicators.
+- No persisted intermediate Silver source table.
+
+### Remaining Phase 4 work
+
+The baseline validation confirms the initial load and table contract. It does not yet prove the full SCD2 change-handling behavior.
+
+Controlled tests remain:
+
+1. Re-ingest an exact duplicate observation and verify that no new SCD2 version is created.
+2. Re-ingest an observation with the same business key and a changed tracked market attribute.
+3. Verify that the previous version is expired and the corrected observation becomes current.
+4. Verify that both historical and current values remain queryable.
+
+### Phase 4 deliverables
+
+- [x] Unified Silver target.
+- [x] Provider standardization.
+- [x] Provider-specific attributes preserved.
+- [x] UTC timestamp normalization.
+- [x] New York local timestamp derivation.
+- [x] Trading-session classification.
+- [x] Data-quality attributes.
+- [x] Extraction and processing lineage.
+- [x] Source-file lineage.
+- [x] Lakeflow AUTO CDC configuration.
+- [x] SCD2 target schema.
+- [x] Silver validation notebook.
+- [x] All 28 baseline validation checks passed.
+- [ ] Exact-repeat SCD2 behavioral test.
+- [ ] Changed-observation SCD2 behavioral test.
+
+## 5.5 Subsequent Phases
 
 | Phase | Description | Status |
 |---|---|---|
-| Phase 3 | Bronze ingestion with Auto Loader | Not Started |
-| Phase 4 | Silver transformations and session classification | Not Started |
-| Phase 5 | Gold dbt data mart | Not Started |
+| Phase 5 | Gold dbt analytical models | Not Started |
 | Phase 6 | Streamlit dashboard | Not Started |
 | Phase 7 | Orchestration and operationalization | Not Started |
 
@@ -1142,7 +1442,7 @@ Use managed Databricks capabilities for deployment, storage, ingestion, transfor
 - Databricks ingestion Jobs manage extraction metadata and raw file landing.
 - Unity Catalog Volumes retain raw provider files.
 - Auto Loader and Lakeflow manage Bronze ingestion.
-- Lakeflow manages Silver transformations.
+- Lakeflow manages Silver transformations and SCD2 history.
 - dbt manages Gold analytical models.
 - Databricks SQL serves analytical queries.
 - Streamlit provides the dashboard interface.
@@ -1151,15 +1451,27 @@ Avoid multiple tools managing the same data objects.
 
 ### Preserve provider observations
 
-Provider-native observations should be retained in the raw landing and Bronze layers. Standardization, session classification, and comparison belong downstream.
+Provider-native observations are retained in raw landing and Bronze. Standardization, session classification, quality assessment, and comparison belong downstream.
+
+Bronze is an observation-preservation layer, not a business deduplication or canonicalization layer.
 
 ### Separate extraction and processing lineage
 
-Provider extraction identifiers and timestamps must remain distinct from Bronze processing identifiers and timestamps.
+Provider extraction identifiers and timestamps remain distinct from Bronze and Silver processing identifiers and timestamps.
+
+### Unified Silver model
+
+Bronze remains provider-specific. Silver standardizes the provider datasets into one unified table while preserving provider identity and meaningful provider-specific attributes.
+
+### Explicit SCD2 change tracking
+
+Only meaningful market attributes determine whether a new historical version is created.
+
+Ingestion metadata, processing metadata, and technical lineage do not independently create market-data history.
 
 ### Trading-session awareness
 
-Provider coverage differences are expected and must be represented explicitly. Silver will classify sessions rather than forcing provider datasets to have identical row counts.
+Provider coverage differences are expected and must be represented explicitly. Silver classifies sessions rather than forcing provider datasets to have identical row counts.
 
 ### Cloud execution
 
@@ -1184,6 +1496,7 @@ The project will be considered complete when:
 - Provider observations are retained in Unity Catalog Volumes.
 - Bronze, Silver, and Gold layers are operational.
 - Trading-session classification is implemented.
+- SCD2 correction and exact-repeat behavior are validated.
 - Ingestion and transformation lineage is available.
 - Provider comparisons are calculated and validated.
 - The Gold data mart is queryable through Databricks SQL.
