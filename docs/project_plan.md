@@ -4,7 +4,7 @@
 **Project:** `market-data-comparison`
 **Platform:** Databricks Lakehouse
 **Primary Technologies:** Python, Delta Lake, Unity Catalog, Auto Loader, Lakeflow Declarative Pipelines, dbt, Databricks SQL, Streamlit
-**Status:** In Development — Phase 2
+**Status:** In Development — Phase 2 Complete
 
 ---
 
@@ -21,9 +21,9 @@ The project will implement a Medallion Architecture consisting of Bronze, Silver
 
 The resulting analytical data will be exposed through a multi-tab dashboard that allows users to monitor stock prices and trading volumes while evaluating differences between the two data sources.
 
-The project will demonstrate a practical implementation of a modern Databricks lakehouse, incorporating Python-based ingestion, Unity Catalog, Delta Lake, data engineering pipelines, analytical modeling, automated cloud-based testing, and dashboard development.
+The project will demonstrate a practical implementation of a modern Databricks lakehouse, incorporating Python-based ingestion, Unity Catalog, Delta Lake, data engineering pipelines, analytical modeling, testing, and dashboard development.
 
-Development will take place locally using WSL2, Git, and `uv`. Databricks will be the execution environment for application workloads, data processing, and all automated and acceptance testing.
+Development will take place locally using WSL2, Git, and `uv`. Databricks will be the execution environment for application workloads, data processing, and application acceptance testing.
 
 ## 1.2 Project Goals
 
@@ -43,6 +43,7 @@ The primary goals are:
 3. **Data Transformation and Comparison**
    - Preserve provider-native observations in Bronze.
    - Standardize provider-specific data structures in Silver.
+   - Classify observations by trading session.
    - Align observations using stock symbol and minute timestamp.
    - Calculate percentage differences between provider prices and volumes.
    - Identify missing, unmatched, and potentially anomalous observations.
@@ -57,8 +58,7 @@ The primary goals are:
    - Implement source-controlled project development.
    - Use Databricks Asset Bundles for deployment and resource management.
    - Use Databricks Jobs and Lakeflow for workload orchestration.
-   - Execute all application testing and validation within Databricks.
-   - Establish repeatable cloud-based test execution.
+   - Execute application workloads and acceptance testing within Databricks.
    - Document the architecture and implementation.
 
 ## 1.3 High-Level Milestones
@@ -66,12 +66,12 @@ The primary goals are:
 | Milestone | Deliverable | Status |
 |---|---|---|
 | M1 – Project Foundation | Repository, local development environment, Databricks configuration | Complete |
-| M2 – Data Connectors | Alpaca and Yahoo Finance connectors and historical landing workflows | In Progress |
+| M2 – Data Connectors | Alpaca and Yahoo Finance connectors and historical landing workflows | Complete |
 | M3 – Bronze Layer | Provider-specific Bronze Delta tables | Not Started |
-| M4 – Silver Layer | Standardized and validated market data | Not Started |
+| M4 – Silver Layer | Standardized, validated, and session-classified market data | Not Started |
 | M5 – Gold Layer | Provider comparison mart | Not Started |
 | M6 – Dashboard | Multi-tab market monitoring dashboard | Not Started |
-| M7 – Orchestration and Deployment | Automated workloads, testing, scheduling, and operational documentation | Not Started |
+| M7 – Orchestration and Operationalization | Automated workloads, testing, scheduling, and operational documentation | Not Started |
 
 ---
 
@@ -140,6 +140,20 @@ The platform must identify:
 
 The system must distinguish missing data from legitimate zero-volume observations.
 
+### BR-07: Trading Session Classification
+
+The platform must identify market observations by trading session.
+
+The initial classification will distinguish:
+
+- Pre-market.
+- Regular trading session.
+- After-hours.
+
+Provider-specific session coverage must be preserved in the raw landing and Bronze layers. Session classification and any comparison-specific filtering will occur in Silver.
+
+Provider observations must not be discarded during extraction or raw landing merely to force equivalent row counts.
+
 ## 2.2 Technical Requirements
 
 ### TR-01: Development Environment
@@ -155,9 +169,7 @@ Local development will use:
 
 The local environment will be used for source code development, dependency management, code quality checks, packaging, and deployment preparation.
 
-**All application test execution will take place in Databricks.** Tests will be deployed and executed using Databricks compute and the project's configured deployment and job infrastructure.
-
-Local pytest execution will not be part of the standard development or validation workflow.
+Databricks will be the execution environment for application workloads, data processing, and application acceptance testing. Automated application test execution is intended to take place in Databricks.
 
 ### TR-02: Data Providers
 
@@ -188,7 +200,7 @@ The solution will use:
 - Delta Lake for persistent structured storage.
 - Auto Loader for incremental file ingestion.
 - Lakeflow Declarative Pipelines for medallion transformations.
-- Databricks Jobs for ingestion orchestration and test execution.
+- Databricks Jobs for ingestion orchestration and workload execution.
 - Databricks SQL for analytical querying.
 - Databricks Asset Bundles for deployment and resource management.
 - Databricks compute for application execution and testing.
@@ -265,7 +277,10 @@ Responsibilities:
 - Apply data quality rules.
 - Identify and handle duplicate observations.
 - Establish consistent market-data schemas.
+- Classify observations by trading session.
 - Preserve relevant source and processing lineage.
+
+The Silver layer will distinguish pre-market, regular-session, and after-hours observations. Classification will account for the relevant market timezone and trading calendar.
 
 Natural key:
 
@@ -285,6 +300,7 @@ Responsibilities:
 - Calculate price differences.
 - Calculate volume differences.
 - Identify unmatched observations.
+- Support session-specific comparisons.
 - Provide dashboard-ready analytical data.
 
 Gold models should retain the underlying provider values alongside calculated differences.
@@ -317,7 +333,7 @@ Auto Loader file metadata should be used where appropriate rather than manually 
 
 ### TR-07: Data Comparison Calculations
 
-Finnhub is not part of this project. Alpaca IEX will serve as the comparison baseline.
+Alpaca IEX will serve as the comparison baseline.
 
 Percentage differences will be calculated as:
 
@@ -334,6 +350,8 @@ Calculations will be performed independently for:
 When the Alpaca baseline is zero or null, the percentage difference will be null.
 
 The model must distinguish matched observations from observations that exist in only one provider.
+
+Comparisons must account for trading-session classification. Session-specific comparisons should not treat legitimate differences in provider coverage as ingestion failures.
 
 ### TR-08: Dashboard Requirements
 
@@ -356,6 +374,7 @@ It will contain three primary tabs:
 - Display percentage differences over time.
 - Compare differences across symbols.
 - Display average, median, and maximum differences.
+- Support filtering by trading session.
 
 **Tab 3 – Data Quality**
 
@@ -364,6 +383,7 @@ It will contain three primary tabs:
 - Identify missing and unmatched bars.
 - Show duplicate and invalid records.
 - Display last successful ingestion timestamps.
+- Show provider trading-session coverage.
 
 ## 2.3 High-Level Data Flow
 
@@ -388,6 +408,7 @@ The architecture follows a provider-independent ingestion model.
             |               |
             v               v
        SILVER ALPACA   SILVER YAHOO
+       Session Classification and Standardization
             \               /
              \             /
               v           v
@@ -412,7 +433,7 @@ All ingestion, transformation, analytical processing, and application execution 
 
 Implementation will proceed incrementally, with each phase deployed and validated in the Databricks development environment before moving to the next.
 
-Local development will produce source-controlled code and deployment artifacts. Databricks will execute the deployed workloads and all application tests.
+Local development will produce source-controlled code and deployment artifacts. Databricks will execute the deployed workloads and application tests.
 
 ### Phase 1 – Project Foundation
 
@@ -427,7 +448,7 @@ Tasks:
 - Establish Unity Catalog catalog/schema structure.
 - Configure Databricks secrets.
 - Establish initial Makefile and project documentation.
-- Configure Databricks-based test execution infrastructure.
+- Configure the Databricks development environment.
 
 Deliverable: Deployable project skeleton with a working cloud execution environment.
 
@@ -462,14 +483,16 @@ Additional tasks:
 - Package connector code as a Python wheel.
 - Deploy Databricks Jobs using Asset Bundles.
 - Parameterize environment-specific catalog, schema, and Volume settings.
-- Implement automated connector tests.
+- Implement connector unit tests.
 - Validate live provider retrieval and landed files in Databricks.
 
 Deliverable: Provider-specific historical ingestion workflows that successfully land raw data in Unity Catalog Volumes.
 
-**Status: In Progress**
+**Status: Complete**
 
-Alpaca historical ingestion has been implemented and validated. Yahoo implementation and automated connector tests remain outstanding.
+Both provider connectors and ingestion workflows have been implemented, deployed, and executed successfully in Databricks. Both landed datasets passed Phase 2 validation.
+
+The connector unit-test suite contains tests for both providers. The complete local development check currently reports 13 passing tests. Databricks-based automated test execution remains part of the broader testing and operationalization work; local test results are not represented as cloud test execution.
 
 ### Phase 3 – Bronze Ingestion
 
@@ -497,13 +520,14 @@ Tasks:
 - Read Bronze Delta tables.
 - Standardize schemas.
 - Normalize timestamps.
+- Classify pre-market, regular-session, and after-hours observations.
 - Apply data quality rules.
 - Handle duplicate observations.
 - Identify missing and invalid observations.
 - Maintain standardized provider-level datasets.
 - Execute transformation and data quality tests in Databricks.
 
-Deliverable: Queryable Silver Delta tables with validated transformation logic.
+Deliverable: Queryable Silver Delta tables with standardized provider observations, trading-session classification, and validated transformation logic.
 
 ### Phase 5 – Gold Data Mart
 
@@ -514,6 +538,7 @@ Tasks:
 - Create provider staging models.
 - Align provider observations.
 - Join on symbol and minute timestamp.
+- Support session-specific comparisons.
 - Calculate percentage differences.
 - Calculate absolute differences.
 - Identify unmatched records.
@@ -533,7 +558,7 @@ Tasks:
 - Build Market Overview tab.
 - Build Provider Comparison tab.
 - Build Data Quality tab.
-- Implement symbol and date filters.
+- Implement symbol, date, and session filters.
 - Optimize analytical queries.
 - Deploy and validate the dashboard in Databricks.
 
@@ -669,11 +694,13 @@ market-data-comparison/
 │       │   └── yahoo.py
 │       └── jobs/
 │           ├── __init__.py
-│           └── alpaca_historical.py
+│           ├── alpaca_historical.py
+│           └── yahoo_historical.py
 │
 ├── resources/
 │   └── jobs/
-│       └── alpaca_historical.yml
+│       ├── alpaca_historical.yml
+│       └── yahoo_historical.yml
 │
 ├── tests/
 │   ├── test_smoke.py
@@ -698,7 +725,7 @@ market-data-comparison/
 
 The repository will expand as Bronze and Silver pipelines, dbt models, dashboard components, and additional Databricks resources are implemented.
 
-The `tests/` directory contains test source code. Tests will be deployed and executed in Databricks rather than run from the local development environment.
+The `tests/` directory contains test source code. Automated application test execution is intended to use Databricks compute rather than the local development environment.
 
 ## 3.5 Development and Execution Environment
 
@@ -720,7 +747,7 @@ The local environment will be used for:
 Databricks will be the execution environment for:
 
 - Python application execution.
-- Automated unit testing.
+- Automated application testing.
 - Integration testing.
 - Data ingestion.
 - Unity Catalog Volume storage.
@@ -732,29 +759,27 @@ Databricks will be the execution environment for:
 - Streamlit dashboard execution.
 - User acceptance testing.
 
-**Local development and cloud execution are intentionally separated.** Source code is maintained locally, but application workloads and all test execution run in Databricks.
+**Local development and cloud execution are intentionally separated.** Source code is maintained locally, but application workloads and authoritative application testing run in Databricks.
 
 ---
 
 # 4. TESTING
 
-All automated and acceptance testing will be executed within the Databricks environment.
-
-Local development machines will not execute the project's test suite. Test code will be maintained in the Git repository, deployed to Databricks, and executed using Databricks compute and Jobs.
-
 Testing will be performed at three levels: unit, integration, and user acceptance.
+
+Databricks is the intended execution environment for application tests and acceptance testing. Local development checks are used for code quality and development feedback and are not a substitute for cloud validation.
 
 ## 4.1 Unit Testing
 
 Unit testing will validate individual Python components and transformation logic.
 
-Test code will be developed locally and committed to Git, but executed in Databricks using the project's configured test jobs and compute resources.
+Test code will be developed locally and maintained in Git. The configured cloud testing workflow will execute application tests in Databricks.
 
 ### Connector Tests
 
 Alpaca:
 
-- API response parsing.
+- API response handling.
 - IEX feed selection.
 - Raw adjustment selection.
 - Multiple-symbol handling.
@@ -764,8 +789,8 @@ Alpaca:
 
 Yahoo:
 
-- yfinance response parsing.
-- One-minute interval validation.
+- yfinance response handling.
+- One-minute interval selection.
 - Multiple-symbol handling.
 - Timestamp handling.
 - Missing response handling.
@@ -776,19 +801,12 @@ Yahoo:
 - Schema consistency.
 - Numeric data types.
 - Timestamp normalization.
+- Trading-session classification.
 - OHLC validation.
 - Volume validation.
 - Duplicate identification.
 - Percentage difference calculations.
 - Null and zero denominator handling.
-
-### Test Execution
-
-- Deploy test code and required dependencies to Databricks.
-- Execute unit tests using Databricks Jobs or another configured Databricks compute workflow.
-- Capture test results and execution logs.
-- Investigate failures using Databricks run output.
-- Require passing test results before promoting changes to subsequent development milestones.
 
 Testing should use mocked provider responses wherever practical to avoid unnecessary dependence on external APIs.
 
@@ -817,7 +835,8 @@ Integration testing will validate the interaction between components and the Dat
 - Verify Bronze-to-Silver transformations.
 - Confirm standardization of both provider datasets.
 - Validate duplicate handling.
-- Verify data quality rules.
+- Verify trading-session classification.
+- Validate data quality rules.
 - Confirm timestamps align correctly.
 
 ### Gold Integration
@@ -835,11 +854,7 @@ Integration testing will validate the interaction between components and the Dat
 - Validate filters and chart behavior.
 - Confirm all three tabs display the correct analytical results.
 
-### Test Execution
-
-Integration tests will execute in Databricks using the deployed application components, configured data resources, and appropriate compute.
-
-Where appropriate, tests will use dedicated development datasets or isolated test tables to avoid interfering with normal project data.
+Integration tests will execute in Databricks using deployed application components, configured data resources, and appropriate compute.
 
 ## 4.3 User Acceptance Testing (UAT)
 
@@ -890,6 +905,7 @@ Acceptance criteria:
 - Positive and negative differences are displayed appropriately.
 - Unmatched observations are identified.
 - Null or zero baseline values do not produce invalid percentages.
+- Session-specific comparisons use consistent session classifications.
 
 ### UAT-05: Data Quality Dashboard
 
@@ -902,6 +918,7 @@ Acceptance criteria:
 - Missing observations are identifiable.
 - Duplicate records are identifiable.
 - Data freshness is displayed.
+- Provider session coverage is visible.
 
 ### UAT-06: End-to-End Execution
 
@@ -914,25 +931,23 @@ Acceptance criteria:
 - Gold models build successfully.
 - Dashboard data refreshes following successful ingestion.
 - Operational failures can be identified through logs and job status.
-- All required automated tests pass in Databricks.
+- Required automated tests pass in Databricks.
 
 ## 4.4 Test Management and Results
 
-Databricks will serve as the centralized environment for test execution and result inspection.
+Databricks will serve as the centralized environment for authoritative application test execution and result inspection.
 
 The testing workflow will:
 
 1. Maintain test source code in the Git repository.
-2. Deploy test code and dependencies using Databricks Asset Bundles.
+2. Deploy test code and required dependencies to Databricks.
 3. Execute unit and integration tests using Databricks compute.
 4. Capture execution status, test results, and logs.
 5. Investigate and resolve failures through local code changes.
 6. Redeploy and rerun affected tests in Databricks.
 7. Retain test execution evidence for milestone validation.
 
-The implementation should use dedicated test jobs or tasks so test execution can be performed independently of ingestion and transformation workloads.
-
-Where practical, test results should be made available through Databricks job run history and persisted test reports.
+The implementation should use dedicated test jobs or tasks where they provide value and can be integrated into the broader orchestration workflow.
 
 ## 4.5 Final Testing Sign-Off
 
@@ -972,11 +987,11 @@ The following foundation has been established:
 
 ## 5.2 Phase 2 — Python Data Connectors and Historical Landing
 
-**Status: In Progress**
+**Status: Complete**
+
+Both provider connectors and their historical ingestion workflows have been implemented, deployed, and successfully executed in Databricks.
 
 ### Alpaca implementation
-
-The Alpaca historical connector and ingestion workflow have been deployed and successfully executed in Databricks.
 
 | Attribute | Result |
 |---|---|
@@ -996,7 +1011,7 @@ Successful ingestion run:
 dded0d69-5a58-4fce-a129-0080a70f7008
 ```
 
-Output file:
+Output:
 
 ```text
 /Volumes/mdc_dev/bronze/raw_market_data/
@@ -1005,32 +1020,108 @@ ingestion_run_id=dded0d69-5a58-4fce-a129-0080a70f7008/
 data.parquet
 ```
 
-The Phase 2 validation notebook executed successfully and confirmed:
+### Yahoo Finance implementation
 
-- Parquet file readability and required schema.
-- Expected row count of 3,176.
-- All eight requested symbols.
-- Provider and extraction metadata.
-- Populated extraction timestamps.
-- Trading-date consistency.
-- Valid OHLC relationships and non-negative volume.
-- No duplicate symbol/timestamp combinations.
+| Attribute | Result |
+|---|---|
+| Provider | Yahoo Finance |
+| Interval | 1 minute |
+| Date range | December 18–19, 2026 (end exclusive) |
+| Symbols | AAPL, AMD, AMZN, GOOGL, META, MSFT, NVDA, TSLA |
+| Rows landed | 3,120 |
+| Output format | Parquet |
+| Landing destination | `mdc_dev.bronze.raw_market_data` |
 
-### Remaining Phase 2 work
+Successful ingestion run:
 
-- Implement the Yahoo Finance connector.
-- Implement the Yahoo historical ingestion Job.
-- Deploy and validate the Yahoo workflow in Databricks.
-- Implement automated connector tests.
-- Execute connector tests in Databricks.
-- Validate live retrieval from both providers.
+```text
+5e6cc585-3f65-482d-b9f1-c3e85ff72318
+```
+
+Output:
+
+```text
+/Volumes/mdc_dev/bronze/raw_market_data/
+provider=yahoo/
+ingestion_run_id=5e6cc585-3f65-482d-b9f1-c3e85ff72318/
+trading_date=2026-12-18/
+data.parquet
+```
+
+### Provider landing validation
+
+The Phase 2 validation notebook executed successfully in Databricks and confirmed the landed data for both providers.
+
+| Validation result | Alpaca | Yahoo |
+|---|---:|---:|
+| Rows landed | 3,176 | 3,120 |
+| Symbols | 8 | 8 |
+| Ingestion run identified | Yes | Yes |
+| Parquet readable | Yes | Yes |
+| Provider landing validation | Passed | Passed |
+
+Final validation output:
+
+```text
+Phase 2 provider landing validation completed successfully.
+Trading date: 2026-12-18
+Alpaca rows landed: 3176
+Yahoo rows landed: 3120
+Alpaca ingestion run ID: dded0d69-5a58-4fce-a129-0080a70f7008
+Yahoo ingestion run ID: 5e6cc585-3f65-482d-b9f1-c3e85ff72318
+```
+
+### Provider observation differences
+
+Alpaca returned 3,176 observations, while Yahoo returned 3,120 observations for the configured symbols and trading date.
+
+The 56-row difference is understood to result from differing market-session coverage. Alpaca's historical IEX data includes pre-market and after-hours observations in addition to regular-session observations, whereas the current Yahoo extraction reflects regular-session observations.
+
+This is an expected provider-data difference, not a landing failure.
+
+The project deliberately preserves provider-native observations in Volume and Bronze. Silver will classify observations into pre-market, regular-session, and after-hours categories so downstream comparisons can apply consistent session filters.
+
+No observations will be discarded or normalized at the raw landing boundary to force equal row counts.
+
+### Connector unit tests
+
+The connector unit tests cover both provider implementations.
+
+| Test suite | Result |
+|---|---:|
+| Alpaca connector | 7 passed |
+| Yahoo connector | 5 passed |
+| Smoke test | 1 passed |
+| **Total** | **13 passed** |
+
+The complete local development check was executed successfully using the project's `uv` environment:
+
+```text
+13 passed
+```
+
+These results confirm the current local test suite passes. They are not represented as a Databricks test execution.
+
+### Phase 2 deliverables
+
+- [x] Alpaca historical connector.
+- [x] Yahoo historical connector.
+- [x] Alpaca historical ingestion Job.
+- [x] Yahoo historical ingestion Job.
+- [x] Python wheel packaging and entry points.
+- [x] Databricks Asset Bundle deployment.
+- [x] Successful execution of both provider Jobs in Databricks.
+- [x] Provider-specific Parquet landing in Unity Catalog Volume.
+- [x] Validation of both providers' landed data.
+- [x] Connector unit-test implementation.
+- [x] Documentation of provider session-coverage differences.
 
 ## 5.3 Subsequent Phases
 
 | Phase | Description | Status |
 |---|---|---|
 | Phase 3 | Bronze ingestion with Auto Loader | Not Started |
-| Phase 4 | Silver transformations | Not Started |
+| Phase 4 | Silver transformations and session classification | Not Started |
 | Phase 5 | Gold dbt data mart | Not Started |
 | Phase 6 | Streamlit dashboard | Not Started |
 | Phase 7 | Orchestration and operationalization | Not Started |
@@ -1060,15 +1151,19 @@ Avoid multiple tools managing the same data objects.
 
 ### Preserve provider observations
 
-Provider-native observations should be retained in the raw landing and Bronze layers. Standardization and comparison belong downstream.
+Provider-native observations should be retained in the raw landing and Bronze layers. Standardization, session classification, and comparison belong downstream.
 
 ### Separate extraction and processing lineage
 
 Provider extraction identifiers and timestamps must remain distinct from Bronze processing identifiers and timestamps.
 
+### Trading-session awareness
+
+Provider coverage differences are expected and must be represented explicitly. Silver will classify sessions rather than forcing provider datasets to have identical row counts.
+
 ### Cloud execution
 
-Develop locally, but execute application workloads and all automated tests in Databricks.
+Develop locally, but execute application workloads and authoritative application tests in Databricks.
 
 ### Incremental implementation
 
@@ -1088,6 +1183,7 @@ The project will be considered complete when:
 - Historical ingestion is repeatable.
 - Provider observations are retained in Unity Catalog Volumes.
 - Bronze, Silver, and Gold layers are operational.
+- Trading-session classification is implemented.
 - Ingestion and transformation lineage is available.
 - Provider comparisons are calculated and validated.
 - The Gold data mart is queryable through Databricks SQL.

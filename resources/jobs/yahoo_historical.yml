@@ -1,0 +1,57 @@
+resources:
+  jobs:
+    mdc_yahoo_historical:
+      name: "[dev] MDC - Yahoo Historical Ingestion"
+      max_concurrent_runs: 1
+
+      tags:
+        project: mdc
+        workload: ingestion
+        provider: yahoo
+
+      parameters:
+        - name: catalog
+          default: "mdc_dev"
+        - name: schema
+          default: "bronze"
+        - name: volume
+          default: "raw_market_data"
+        - name: start_date
+          default: "2026-12-18"
+        - name: end_date
+          default: "2026-12-19"
+        - name: symbols
+          default: '["AAPL","MSFT","NVDA","AMD","META","AMZN","GOOGL","TSLA"]'
+        - name: interval
+          default: "1m"
+
+      tasks:
+        - task_key: ingest_yahoo_historical
+
+          python_wheel_task:
+            package_name: market-data-comparison
+            entry_point: yahoo-historical
+            parameters:
+              - "--catalog"
+              - "{{job.parameters.catalog}}"
+              - "--schema"
+              - "{{job.parameters.schema}}"
+              - "--volume"
+              - "{{job.parameters.volume}}"
+              - "--start-date"
+              - "{{job.parameters.start_date}}"
+              - "--end-date"
+              - "{{job.parameters.end_date}}"
+              - "--symbols"
+              - "{{job.parameters.symbols}}"
+              - "--interval"
+              - "{{job.parameters.interval}}"
+
+          environment_key: default
+
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "5"
+            dependencies:
+              - ../../dist/*.whl

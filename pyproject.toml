@@ -17,6 +17,7 @@ dependencies = [
 
 [project.scripts]
 alpaca-historical = "market_data_comparison.jobs.alpaca_historical:main"
+yahoo-historical = "market_data_comparison.jobs.yahoo_historical:main"
 
 [build-system]
 requires = ["uv_build>=0.13.7,<0.14.0"]

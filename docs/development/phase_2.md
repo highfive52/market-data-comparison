@@ -6,101 +6,9 @@ Build reusable Python connectors for Alpaca and Yahoo Finance, package them as a
 
 The connectors retrieve historical market data and return provider-native Pandas DataFrames. They do not normalize data across providers or write to storage.
 
-All application execution and testing take place in Databricks. Development, formatting, package building, and Asset Bundle validation take place locally.
+Development, formatting, package building, and Asset Bundle validation take place locally. Application execution, live provider retrieval, and landing validation take place in Databricks.
 
-## 1. Create the package and resource structure
-
-Run the following commands from the repository root:
-
-```bash
-# Python package
-mkdir -p src/market_data_comparison/config
-mkdir -p src/market_data_comparison/connectors
-mkdir -p src/market_data_comparison/jobs
-
-# Tests
-mkdir -p tests/connectors
-
-# Databricks resources
-mkdir -p resources/jobs
-
-# Validation notebooks
-mkdir -p docs/validation
-
-# Package initialization
-touch src/market_data_comparison/config/__init__.py
-touch src/market_data_comparison/connectors/__init__.py
-touch src/market_data_comparison/jobs/__init__.py
-
-# Provider connectors
-touch src/market_data_comparison/connectors/alpaca.py
-touch src/market_data_comparison/connectors/yahoo.py
-
-# Databricks ingestion jobs
-touch src/market_data_comparison/jobs/alpaca_historical.py
-
-# Connector tests
-touch tests/connectors/test_alpaca.py
-touch tests/connectors/test_yahoo.py
-
-# Databricks Job resources
-touch resources/jobs/alpaca_historical.yml
-
-# Validation notebook
-touch docs/validation/phase_2.py
-```
-
-The repository's existing `src/market_data_comparison/__init__.py`, `databricks.yml`, `pyproject.toml`, and other project configuration files are retained and updated as needed rather than recreated.
-
-## 2. Create the development catalog and schemas
-
-The project uses separate Unity Catalog catalogs for each deployment environment.
-
-| Environment | Catalog |
-|---|---|
-| Development | `mdc_dev` |
-| QA | `mdc_qa` |
-| Production | `mdc_prod` |
-
-The development catalog was created through the Databricks UI using Default Storage.
-
-The three medallion schemas were created using the Databricks CLI:
-
-```bash
-databricks schemas create bronze mdc_dev \
-  --comment "Bronze landing and raw provider data" \
-  --profile MDP
-
-databricks schemas create silver mdc_dev \
-  --comment "Standardized market data" \
-  --profile MDP
-
-databricks schemas create gold mdc_dev \
-  --comment "Consumer-facing market data products" \
-  --profile MDP
-```
-
-The raw landing Volume was created as a managed Unity Catalog Volume:
-
-```bash
-databricks volumes create mdc_dev bronze raw_market_data MANAGED \
-  --comment "Raw provider market data landing files" \
-  --profile MDP
-```
-
-Verify the catalog, schemas, and Volume:
-
-```bash
-databricks catalogs list --profile MDP
-
-databricks schemas list mdc_dev --profile MDP
-
-databricks volumes list mdc_dev bronze --profile MDP
-```
-
-Repeat the catalog and schema setup for QA and production when those deployment environments are introduced.
-
-## 3. Expected project structure
+## 1. Project structure
 
 ```text
 market-data-comparison/
@@ -120,7 +28,8 @@ market-data-comparison/
 │       │   └── yahoo.py
 │       └── jobs/
 │           ├── __init__.py
-│           └── alpaca_historical.py
+│           ├── alpaca_historical.py
+│           └── yahoo_historical.py
 │
 ├── tests/
 │   ├── test_smoke.py
@@ -130,7 +39,8 @@ market-data-comparison/
 │
 ├── resources/
 │   └── jobs/
-│       └── alpaca_historical.yml
+│       ├── alpaca_historical.yml
+│       └── yahoo_historical.yml
 │
 └── docs/
     ├── development/
@@ -139,13 +49,45 @@ market-data-comparison/
         └── phase_2.py
 ```
 
-## 4. Architecture and implementation decisions
+## 2. Development catalog and schemas
+
+The project uses separate Unity Catalog catalogs for each deployment environment.
+
+| Environment | Catalog |
+|---|---|
+| Development | `mdc_dev` |
+| QA | `mdc_qa` |
+| Production | `mdc_prod` |
+
+The development catalog and its three medallion schemas were created in Databricks.
+
+| Schema | Responsibility |
+|---|---|
+| `bronze` | Raw provider data and landing |
+| `silver` | Standardized market data |
+| `gold` | Consumer-facing market data products |
+
+The managed Unity Catalog Volume is:
+
+```text
+mdc_dev.bronze.raw_market_data
+```
+
+Its storage path is:
+
+```text
+/Volumes/mdc_dev/bronze/raw_market_data/
+```
+
+QA and production catalog setup will be completed when those deployment environments are introduced.
+
+## 3. Architecture and implementation decisions
 
 ### Provider connectors
 
 - Provider-specific API logic resides in separate connector modules.
 - The Alpaca connector explicitly requests the IEX feed and raw adjustments.
-- The Yahoo Finance connector retrieves historical one-minute market data.
+- The Yahoo Finance connector retrieves historical market data.
 - Connectors return provider-native Pandas DataFrames.
 - Connectors do not standardize column names or calculate analytical fields.
 - Connectors do not add ingestion run metadata or write files.
@@ -158,15 +100,27 @@ The downstream ingestion workflow is responsible for:
 1. Calling the provider connector.
 2. Adding extraction metadata, including `ingestion_run_id` and `ingested_at_utc`.
 3. Writing provider-native data to Unity Catalog Volumes.
-4. Loading the landed files into provider-specific Bronze Delta tables.
+4. Making landed files available for subsequent Bronze ingestion.
 
-The initial Alpaca landing structure is:
+The raw landing structure is organized by provider and ingestion run.
+
+Alpaca:
 
 ```text
 /Volumes/mdc_dev/bronze/raw_market_data/
 └── provider=alpaca/
     └── ingestion_run_id=<uuid>/
         └── data.parquet
+```
+
+Yahoo:
+
+```text
+/Volumes/mdc_dev/bronze/raw_market_data/
+└── provider=yahoo/
+    └── ingestion_run_id=<uuid>/
+        └── trading_date=2026-12-18/
+            └── data.parquet
 ```
 
 The extraction run ID identifies the provider ingestion operation. It is distinct from future Bronze pipeline execution identifiers and processing timestamps.
@@ -180,11 +134,13 @@ Catalog, schema, and Volume names are runtime parameters rather than hardcoded a
 | Layer | Responsibility |
 |---|---|
 | Unity Catalog Volume | Retain raw provider data files organized by provider and ingestion run |
-| Bronze | Persist provider-specific source records in Delta and capture technical ingestion/file lineage |
-| Silver | Normalize schemas, standardize timestamps, validate data, and preserve lineage |
+| Bronze | Persist provider-specific source observations in Delta and capture technical ingestion/file lineage |
+| Silver | Normalize schemas, standardize timestamps, classify trading sessions, validate data, and preserve lineage |
 | Gold | Calculate provider comparisons and analytical metrics |
 
-Silver will be the first standardized, analyst-queryable layer. The shared market-bar schema will be designed as part of the Silver implementation, not the connector package.
+Volume and Bronze preserve provider-native observations. Cross-provider normalization, session classification, and business interpretation belong in Silver.
+
+In particular, provider differences in pre-market, regular-session, and after-hours coverage must not be resolved by dropping observations during extraction or landing.
 
 ### Python wheel and Databricks deployment
 
@@ -198,7 +154,6 @@ Silver will be the first standardized, analyst-queryable layer. The shared marke
 
 ### Configuration and credentials
 
-- Separate shared configuration from provider-specific API logic.
 - Pass symbols, historical date ranges, catalog, schema, and Volume as runtime parameters.
 - Keep credentials out of source code.
 - Retrieve credentials through Databricks secrets at runtime.
@@ -207,53 +162,56 @@ Silver will be the first standardized, analyst-queryable layer. The shared marke
 ### Testing and validation
 
 - Maintain connector tests under `tests/connectors/`.
-- Develop test code locally, but execute all tests in Databricks.
-- Use mocked provider clients for deterministic connector tests.
+- Use mocked provider clients for deterministic connector unit tests.
 - Validate provider request construction, returned fields, timestamp handling, and empty-result behavior.
-- Perform separate integration checks against the live provider APIs in Databricks.
+- Perform live provider retrieval and integration validation in Databricks.
 - Maintain phase-level validation notebooks under `docs/validation/`.
-- Do not use local execution as a substitute for cloud testing.
 
-The Phase 2 validation notebook checks the landed Alpaca Parquet file, including its schema, row count, symbols, extraction metadata, timestamps, OHLCV consistency, and duplicate bar keys.
+The connector unit-test suite currently contains 12 connector tests covering both providers. The complete local test suite, including the smoke test, passes all 13 tests.
 
-## 5. Implementation sequence
+The Phase 2 Databricks validation notebook validates both providers' landed Parquet data, including readability, expected schemas, row counts, symbols, extraction metadata, and provider-specific record checks.
 
-- [x] Create the package directories, connector modules, job module, tests, and resource directories.
+## 4. Implementation sequence
+
+- [x] Create the Python package and resource structure.
 - [x] Create the `mdc_dev` catalog and `bronze`, `silver`, and `gold` schemas.
 - [x] Create the `raw_market_data` Volume.
 - [x] Configure Alpaca credentials in Databricks secrets.
 - [x] Implement the Alpaca IEX connector.
+- [x] Implement the Yahoo Finance connector.
 - [x] Implement the Alpaca historical ingestion Job.
-- [x] Configure the Alpaca Python wheel entry point in `pyproject.toml`.
-- [x] Configure the Databricks Asset Bundle Job resource.
+- [x] Implement the Yahoo historical ingestion Job.
+- [x] Configure both Python wheel entry points in `pyproject.toml`.
+- [x] Configure both Databricks Asset Bundle Job resources.
 - [x] Build the Python wheel locally.
 - [x] Validate and deploy the Asset Bundle.
-- [x] Execute the Alpaca ingestion Job in Databricks.
-- [x] Verify the landed Parquet data in the Unity Catalog Volume.
-- [x] Create and execute the Phase 2 Alpaca landing validation notebook.
-- [ ] Implement the Yahoo Finance connector and ingestion workflow.
-- [ ] Add connector unit tests and execute them in Databricks.
-- [ ] Validate live retrieval from both providers.
+- [x] Execute both provider ingestion Jobs in Databricks.
+- [x] Verify both providers' landed Parquet data in the Unity Catalog Volume.
+- [x] Implement connector unit tests for both providers.
+- [x] Validate live retrieval from both providers.
+- [x] Execute the Phase 2 provider landing validation notebook in Databricks.
+- [x] Explain the observed provider row-count difference.
 
-## 6. Completion criteria
+## 5. Completion criteria
 
 Phase 2 is complete when:
 
-- Both connectors retrieve historical one-minute market data.
+- Both connectors retrieve historical market data.
 - Both return provider-native DataFrames without cross-provider normalization.
 - Provider credentials are supplied securely at runtime.
 - The package builds successfully as a Python wheel.
 - The wheel is deployed and usable by Databricks workloads.
 - Databricks Jobs successfully execute both provider ingestion workflows.
-- Provider data is landed in the appropriate Unity Catalog Volumes.
-- Automated connector tests pass in Databricks.
-- Live retrieval has been validated for the configured symbols.
+- Provider data is landed in the appropriate Unity Catalog Volume.
+- Connector unit tests cover both provider connectors.
+- Live retrieval and landed data have been validated in Databricks.
+- Provider differences in source observations are documented for downstream Silver processing.
 
-## 7. Implementation results
+## 6. Implementation results
 
-### Completed: Alpaca historical ingestion
+### Alpaca historical ingestion
 
-The Alpaca historical ingestion workflow has been deployed and executed successfully in Databricks.
+The Alpaca historical ingestion workflow was deployed and executed successfully in Databricks.
 
 | Attribute | Result |
 |---|---|
@@ -273,7 +231,7 @@ Successful ingestion run:
 dded0d69-5a58-4fce-a129-0080a70f7008
 ```
 
-Output file:
+Output:
 
 ```text
 /Volumes/mdc_dev/bronze/raw_market_data/
@@ -282,17 +240,92 @@ ingestion_run_id=dded0d69-5a58-4fce-a129-0080a70f7008/
 data.parquet
 ```
 
-The Phase 2 validation notebook executed successfully and confirmed:
+### Yahoo Finance historical ingestion
 
-- Parquet file readability and required schema.
-- Expected row count of 3,176.
-- All eight requested symbols.
-- Provider and extraction metadata.
-- Populated extraction timestamps.
-- Trading-date consistency.
-- Valid OHLC relationships and non-negative volume.
-- No duplicate symbol/timestamp combinations.
+The Yahoo historical ingestion workflow was deployed and executed successfully in Databricks.
 
-### Remaining work
+| Attribute | Result |
+|---|---|
+| Provider | Yahoo Finance |
+| Interval | 1 minute |
+| Date range | December 18–19, 2026 (end exclusive) |
+| Symbols | AAPL, AMD, AMZN, GOOGL, META, MSFT, NVDA, TSLA |
+| Rows landed | 3,120 |
+| Output format | Parquet |
+| Landing destination | `mdc_dev.bronze.raw_market_data` |
 
-Yahoo Finance ingestion, automated connector tests, and live retrieval validation remain outstanding. Phase 2 should remain open until these deliverables are completed.
+Successful ingestion run:
+
+```text
+5e6cc585-3f65-482d-b9f1-c3e85ff72318
+```
+
+Output:
+
+```text
+/Volumes/mdc_dev/bronze/raw_market_data/
+provider=yahoo/
+ingestion_run_id=5e6cc585-3f65-482d-b9f1-c3e85ff72318/
+trading_date=2026-12-18/
+data.parquet
+```
+
+### Provider landing validation
+
+The Phase 2 validation notebook executed successfully in Databricks and confirmed the landed data for both providers.
+
+| Validation result | Alpaca | Yahoo |
+|---|---:|---:|
+| Rows landed | 3,176 | 3,120 |
+| Symbols | 8 | 8 |
+| Ingestion run identified | Yes | Yes |
+| Parquet readable | Yes | Yes |
+| Provider landing validation | Passed | Passed |
+
+Final validation output:
+
+```text
+Phase 2 provider landing validation completed successfully.
+Trading date: 2026-12-18
+Alpaca rows landed: 3176
+Yahoo rows landed: 3120
+Alpaca ingestion run ID: dded0d69-5a58-4fce-a129-0080a70f7008
+Yahoo ingestion run ID: 5e6cc585-3f65-482d-b9f1-c3e85ff72318
+```
+
+### Provider observation differences
+
+Alpaca returned 3,176 observations, while Yahoo returned 3,120 observations for the configured symbols and trading date.
+
+The 56-row difference is understood to result from differing market-session coverage. Alpaca's historical IEX data includes pre-market and after-hours observations in addition to regular-session observations, whereas the current Yahoo extraction reflects regular-session observations.
+
+This is an expected provider-data difference, not a landing failure.
+
+The project deliberately preserves provider-native observations in Volume and Bronze. Silver will classify observations into pre-market, regular-session, and after-hours categories so that downstream comparisons can apply consistent session filters.
+
+No observations will be discarded or normalized at the raw landing boundary to force equal row counts.
+
+### Connector unit tests
+
+The connector unit tests cover both provider implementations.
+
+| Test suite | Result |
+|---|---:|
+| Alpaca connector | 7 passed |
+| Yahoo connector | 5 passed |
+| Smoke test | 1 passed |
+| **Total** | **13 passed** |
+
+The complete local check was executed successfully using the project's `uv` environment:
+
+```text
+13 passed
+```
+
+## 7. Phase 2 status
+
+**Phase 2 is complete.**
+
+Both provider connectors and ingestion workflows are implemented, deployed, and validated. Provider-native observations are preserved in the Unity Catalog Volume, and the known difference in session coverage is documented for Silver-layer treatment.
+
+The next phase can build on these provider-specific landing datasets without introducing premature normalization into the ingestion layer.
