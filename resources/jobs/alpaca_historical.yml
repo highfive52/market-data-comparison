@@ -1,0 +1,62 @@
+
+resources:
+  jobs:
+    mdc_alpaca_historical:
+      name: "[dev] MDC - Alpaca Historical Ingestion"
+      max_concurrent_runs: 1
+
+      tags:
+        project: mdc
+        workload: ingestion
+        provider: alpaca
+
+      parameters:
+        - name: catalog
+          default: "mdc_dev"
+        - name: schema
+          default: "bronze"
+        - name: volume
+          default: "raw_market_data"
+        - name: trading_date
+          default: "2026-12-18"
+        - name: symbols
+          default: '["AAPL","MSFT","NVDA","AMD","META","AMZN","GOOGL","TSLA"]'
+        - name: secret_scope
+          default: "alpaca"
+        - name: api_key_secret
+          default: "api_key"
+        - name: secret_key_secret
+          default: "secret_key"
+
+      tasks:
+        - task_key: ingest_alpaca_historical
+
+          python_wheel_task:
+            package_name: market-data-comparison
+            entry_point: alpaca-historical
+            parameters:
+              - "--catalog"
+              - "{{job.parameters.catalog}}"
+              - "--schema"
+              - "{{job.parameters.schema}}"
+              - "--volume"
+              - "{{job.parameters.volume}}"
+              - "--trading-date"
+              - "{{job.parameters.trading_date}}"
+              - "--symbols"
+              - "{{job.parameters.symbols}}"
+              - "--secret-scope"
+              - "{{job.parameters.secret_scope}}"
+              - "--api-key-secret"
+              - "{{job.parameters.api_key_secret}}"
+              - "--secret-key-secret"
+              - "{{job.parameters.secret_key_secret}}"
+
+          environment_key: default
+
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "5"
+            dependencies:
+              - ../../dist/*.whl

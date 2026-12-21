@@ -1,7 +1,7 @@
 [project]
 name = "market-data-comparison"
 version = "0.1.0"
-description = "Add your description here"
+description = "Historical market data ingestion and provider comparison on Databricks"
 readme = "README.md"
 authors = [
     { name = "Eric Dyke", email = "hello@ericdyke.com" }
@@ -16,7 +16,7 @@ dependencies = [
 ]
 
 [project.scripts]
-market-data-comparison = "market_data_comparison:main"
+alpaca-historical = "market_data_comparison.jobs.alpaca_historical:main"
 
 [build-system]
 requires = ["uv_build>=0.13.7,<0.14.0"]

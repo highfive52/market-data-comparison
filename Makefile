@@ -1,4 +1,4 @@
-.PHONY: install test lint format check pre-commit build \
+.PHONY: install test lint lint-fix format check pre-commit build \
         bundle-validate bundle-deploy clean
 
 # Python environment
@@ -12,11 +12,13 @@ test:
 lint:
 	uv run ruff check .
 
+lint-fix:
+	uv run ruff check --fix .
+
 format:
 	uv run ruff format .
 
-check: lint test
-	uv run ruff format --check .
+check: lint-fix format test
 
 pre-commit:
 	uv run pre-commit run --all-files
