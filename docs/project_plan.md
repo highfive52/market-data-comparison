@@ -4,7 +4,7 @@
 **Project:** `market-data-comparison`
 **Platform:** Databricks Lakehouse
 **Primary Technologies:** Python, Delta Lake, Unity Catalog, Auto Loader, Lakeflow Declarative Pipelines, dbt, Databricks SQL, Streamlit
-**Status:** In Development — Phases 1–3 Complete; Phase 4 Baseline Complete (SCD2 behavioral tests pending); Phase 5 Complete
+**Status:** In Development — Phases 1–3 Complete; Phase 4 Baseline Complete (SCD2 behavioral tests deferred); Phase 5 Complete; Phase 6 Complete
 
 ---
 
@@ -73,7 +73,7 @@ The primary goals are:
 | M3 – Bronze Layer | Provider-specific Bronze Delta tables | Complete |
 | M4 – Silver Layer | Unified standardized, quality-checked, SCD2 market data | Baseline complete; behavioral tests pending |
 | M5 – Gold Layer | Consumer-facing current market-bar table built with dbt | Complete |
-| M6 – Dashboards | Local Streamlit application backed by Databricks Gold data (Databricks SQL dashboards as fallback) | Not Started |
+| M6 – Market Data Comparison Dashboard | Streamlit application consuming Databricks Gold data, with market exploration and cross-provider analysis | Complete |
 | M7 – Orchestration and Operationalization | Automated workloads, scheduling, testing, and operational documentation | Not Started |
 
 ---
@@ -412,42 +412,74 @@ Comparisons must account for trading-session classification. Differences in prov
 
 ### TR-08: Dashboard Requirements
 
-The preferred dashboard is a locally developed Streamlit application backed by the Gold table through an authenticated Databricks SQL connection. Phase 6 must first prove that the local WSL2 environment can securely query the Databricks table. Databricks SQL dashboards remain the fallback if this approach is not viable.
+The project uses a locally developed Streamlit application to consume analytical data products from Databricks Gold.
 
-**Dashboard 1 – Provider Market Data Explorer (Streamlit view)**
+The application connects to Databricks SQL using service-principal OAuth authentication.
 
-Purpose: Display provider-specific stock price and trading volume information.
+Databricks remains responsible for ingestion, transformation, storage, and analytical data products. Streamlit provides the presentation and interactive analysis layer.
+
+**Dashboard 1 – Connection Status**
+
+Purpose: Validate application connectivity and provide visibility into the available Gold data.
+
+Requirements:
+
+- Validate Databricks configuration.
+- Establish authenticated SQL connectivity.
+- Report Gold table availability.
+- Display available records, providers, and symbols.
+
+**Dashboard 2 – Market Data Explorer**
+
+Purpose: Explore historical market prices and trading volume.
 
 Requirements:
 
 - Symbol selection.
-- Provider selection: Alpaca, Yahoo, or both.
-- Date and time-range filtering.
-- Price chart displaying market movement.
-- Volume chart beneath the price chart.
-- Shared time axis for price and volume.
-- Ability to compare provider observations visually.
+- Provider selection.
+- Separate Yahoo Finance and Alpaca candlestick charts.
+- Volume bars displayed alongside price charts.
+- Consistent chart presentation for provider comparison.
 
-The dashboard should provide a familiar market-data experience similar to a Yahoo Finance historical price chart.
+**Dashboard 3 – Provider Comparison**
 
-**Dashboard 2 – Provider Comparison (Streamlit view)**
-
-Purpose: Evaluate differences between Alpaca and Yahoo observations at matching bar timestamps.
+Purpose: Evaluate differences between Yahoo Finance and Alpaca observations for an individual symbol.
 
 Requirements:
 
-- Align observations by symbol, interval, and UTC bar timestamp.
-- Calculate close-price percentage differences.
-- Calculate volume percentage differences.
-- Display price percentage difference as a line.
-- Display volume percentage difference as columns in a combination chart.
-- Display matched observation counts.
-- Display average and maximum absolute percentage differences.
-- Support symbol, date, interval, and trading-session filtering.
-- Handle null and zero denominators explicitly.
-- Distinguish unmatched observations from matched comparisons.
+- Symbol, interval, and trading-session filtering.
+- Match observations using symbol and canonical UTC bar timestamp.
+- Identify matched and unmatched observations.
+- Calculate closing-price differences.
+- Compare provider bar-to-bar returns.
+- Display return spreads in percentage points.
+- Provide price-difference and return-distribution visualizations.
+- Display detailed matched and unmatched observations.
 
-The initial comparison calculations will be implemented in the dashboard query layer rather than as additional persisted Gold tables. Reusable comparison products may be promoted into dbt models later. The Streamlit application should query Databricks rather than maintain a separate local copy of the Gold data.
+**Dashboard 4 – Cross-Symbol Analysis**
+
+Purpose: Identify provider discrepancy patterns across multiple symbols.
+
+Requirements:
+
+- Multi-symbol selection.
+- Interval and trading-session filtering.
+- Calculate average and maximum absolute price differences.
+- Calculate average and maximum absolute return spreads.
+- Calculate return correlation.
+- Measure the percentage of observations within a defined return-spread threshold.
+- Display horizontal bar charts for provider disagreement and return agreement.
+- Display return-spread distributions using box plots.
+- Display timestamp-level return spreads using a cross-symbol heatmap.
+
+**Data access and ownership**
+
+- Read from `mdc_dev.gold.gold_market_bars`.
+- Use Databricks SQL for query execution.
+- Use service-principal OAuth for application authentication.
+- Keep application configuration and credentials outside source control.
+- Keep data transformations and persistent analytical products within Databricks.
+- Treat Streamlit as a consumer of Gold rather than an independent transformation or persistence layer.
 
 ## 2.3 High-Level Data Flow
 
@@ -661,33 +693,42 @@ Validation results:
 - Gold records: 6,296.
 - Record-level comparison found no missing, additional, or altered Gold contract records.
 
-### Phase 6 – Streamlit Dashboard and Databricks Data Access
+### Phase 6 – Market Data Comparison Dashboard
 
-The preferred interface is a locally developed Streamlit application. The first Phase 6 milestone is not chart development; it is proving that the local WSL2 development environment can securely read the authoritative Gold table in Databricks.
+Develop a Streamlit application that consumes the Databricks Gold market-bar table and provides interactive market-data exploration and provider comparison.
 
-Initial data-access test:
+Tasks:
 
-- Confirm the supported local-to-Databricks access method, starting with the Databricks SQL connector/warehouse.
-- Authenticate using an approved OAuth-based method; do not hard-code credentials or commit secrets.
-- Verify Unity Catalog permissions allow the development identity to read `mdc_dev.gold.gold_market_bars`.
-- Execute a small query from the local environment and compare its results with the same query run in Databricks SQL.
-- Confirm the local application receives query results without creating or maintaining a separate local system of record.
-- Measure basic query latency and test parameterized filters.
-- Document the permissions, authentication setup, and local configuration.
-- Evaluate Delta Sharing only if direct SQL access fails to meet a concrete access, performance, or deployment requirement.
+- Validate local Streamlit connectivity to Databricks.
+- Configure Databricks SQL service-principal OAuth authentication.
+- Implement centralized connection and data-access modules.
+- Build a connection-status page.
+- Build the Market Data Explorer with separate Yahoo and Alpaca candlestick and volume charts.
+- Build individual-symbol Provider Comparison.
+- Match observations using symbol and canonical UTC timestamps.
+- Calculate price differences and bar-to-bar return spreads.
+- Identify matched and unmatched observations.
+- Build Cross-Symbol Analysis with multi-symbol filtering.
+- Visualize average provider disagreement and return agreement.
+- Display return-spread distributions and timestamp-level heatmaps.
+- Validate application behavior against Databricks Gold data.
 
-If direct access is successful, build two Streamlit views:
+Deliverable: A functional Streamlit application that securely consumes Databricks Gold data and provides interactive market exploration and cross-provider analysis.
 
-- **Provider Market Data Explorer:** symbol, provider, interval, and date/time filters; price chart; volume chart; shared time axis.
-- **Provider Comparison:** align Alpaca and Yahoo observations by symbol, interval, and UTC timestamp; calculate close-price and volume percentage differences; display price as a line and volume as columns; show matched-bar count and average/maximum absolute differences.
+**Status: Complete**
 
-Validate dashboard calculations against independent Databricks SQL results. Handle null/zero Yahoo denominators and unmatched observations explicitly. Unmatched observations must not be converted to zero or included in matched percentage calculations.
+The application successfully connects to `mdc_dev.gold.gold_market_bars` using a Databricks service principal.
 
-If the local access pattern is not viable, use Databricks SQL dashboards as the fallback rather than introducing an unnecessary data-copy architecture.
+The implementation includes:
 
-Deliverable: A working local Streamlit application with two analytical views, backed by Databricks Gold data; or a documented, validated decision to use Databricks SQL dashboards.
+- Connection Status.
+- Market Data Explorer.
+- Provider Comparison.
+- Cross-Symbol Analysis.
 
-**Status: Not Started — local data-access feasibility test is the first task**
+The application uses Databricks SQL for data access. Databricks remains the owner of the underlying analytical data products.
+
+Time-of-day discrepancy analysis and explicit consecutive-bar validation are deferred enhancements.
 
 ### Phase 7 – Orchestration and Operationalization
 
@@ -763,20 +804,27 @@ Gold Market Bars
 **Analytics flow**
 
 ```text
-Gold Market Bars (Databricks)
+Gold Delta Tables
         |
         v
 Databricks SQL Warehouse
         |
         v
-Authenticated SQL connection
+Service Principal OAuth
         |
         v
-Local Streamlit Application
+Streamlit Application
         |
-        +-- Provider Market Data Explorer
+        +-- Connection Status
+        |
+        +-- Market Data Explorer
+        |
         +-- Provider Comparison
+        |
+        +-- Cross-Symbol Analysis
 ```
+
+Streamlit retrieves and visualizes analytical data. Data transformations and persistent analytical products remain managed by Databricks.
 
 A dedicated data-quality dashboard is deferred from the initial scope. Data-quality indicators may be added to the two primary views when they directly support interpretation of the market data.
 
@@ -1034,46 +1082,43 @@ Acceptance criteria:
 - Historical observations remain available after subsequent ingestion runs.
 - Data can be queried through Databricks SQL.
 
-### UAT-03: Provider Market Data Explorer
+### UAT-03: Streamlit Connectivity and Market Data Explorer
 
-**Objective:** Confirm users can monitor stock prices and trading volumes.
+**Objective:** Confirm that the Streamlit application securely accesses Databricks Gold and displays market data correctly.
 
 Acceptance criteria:
 
-- All configured symbols are displayed.
-- Price charts show the expected observations.
-- Volume charts show the expected observations.
-- Date and symbol filters operate correctly.
-- Provider data can be distinguished.
+- Service-principal OAuth authentication succeeds.
+- Gold table data is retrieved successfully.
+- Connection status and data availability are displayed.
+- Symbol and provider filtering operate correctly.
+- Yahoo and Alpaca candlestick and volume charts display the expected observations.
 
 ### UAT-04: Provider Comparison
 
-**Objective:** Confirm differences between Alpaca and Yahoo are calculated and displayed correctly.
+**Objective:** Confirm that provider differences are calculated and displayed correctly.
 
 Acceptance criteria:
 
-- Matched observations are aligned by symbol and timestamp.
+- Observations are matched by symbol and UTC timestamp.
+- Matched and unmatched observations are identified.
 - Price differences are calculated correctly.
-- Volume differences are calculated correctly.
-- Positive and negative differences are displayed appropriately.
-- Unmatched observations are identified.
-- Null or zero baseline values do not produce invalid percentages.
-- Session-specific comparisons use consistent session classifications.
+- Provider bar-to-bar returns are compared.
+- Return spreads are displayed in percentage points.
+- Comparison filters operate correctly.
 
-A dedicated data-quality dashboard is deferred from the initial release. Relevant quality, coverage, or freshness indicators may be included in the two primary dashboard views where they help explain the data.
+### UAT-05: Cross-Symbol Analysis
 
-### UAT-05: End-to-End Execution
-
-**Objective:** Validate the entire solution within Databricks.
+**Objective:** Confirm that provider discrepancies can be compared across multiple symbols.
 
 Acceptance criteria:
 
-- Both ingestion jobs complete successfully.
-- Bronze and Silver transformations execute successfully.
-- Gold models build successfully.
-- The dashboard reflects the latest successful Gold build when queried.
-- Operational failures can be identified through logs and job status.
-- Required automated tests pass in Databricks.
+- Multiple symbols can be selected.
+- Summary metrics are calculated by symbol.
+- Average disagreement and return agreement charts display correctly.
+- Return-spread distributions display correctly.
+- Timestamp-level heatmap identifies differences across symbols.
+- UTC timestamps are used for matching and local timestamps for presentation.
 
 ## 4.4 Test Management and Results
 
@@ -1600,8 +1645,8 @@ The final two notebook checks compare the record sets in both directions. They c
 
 | Phase | Description | Status |
 |---|---|---|
-| Phase 4 remaining work | Exact-repeat and changed-observation SCD2 behavioral tests | Pending |
-| Phase 6 | Streamlit dashboard and local Databricks data-access validation | Not Started |
+| Phase 5 | Gold analytics with dbt | Complete |
+| Phase 6 | Streamlit market-data comparison dashboard | Complete |
 | Phase 7 | Orchestration and operationalization | Not Started |
 
 Phase 4 baseline validation is complete, but its SCD2 behavioral tests remain outstanding. Phase 6 should begin with the local-to-Databricks access feasibility test before Streamlit chart implementation. Phase 7 remains deferred until the analytical and dashboard workflows are established.
@@ -1682,9 +1727,12 @@ The project will be considered complete when:
 - Ingestion and transformation lineage is available.
 - Provider comparisons are calculated and validated.
 - The Gold market-bar table is queryable through Databricks SQL.
-- Provider comparison calculations are validated against matched Gold observations.
-- The Provider Market Data Explorer and Provider Comparison views are functional in Streamlit, or in the documented Databricks SQL dashboard fallback.
-- If Streamlit is used, local-to-Databricks authentication, Unity Catalog permissions, and query behavior are validated and documented.
-- Automated unit and integration tests pass in their appropriate execution environments.
+- The Streamlit application securely connects to Databricks.
+- The Connection Status page is functional.
+- The Market Data Explorer is functional.
+- The Provider Comparison page is functional.
+- The Cross-Symbol Analysis page is functional.
+- Provider comparison calculations are validated.
+- Application and integration tests pass.
 - User acceptance criteria are satisfied.
 - Deployment and operational documentation are complete.
