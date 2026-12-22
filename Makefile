@@ -1,5 +1,6 @@
+
 .PHONY: install test lint lint-fix format check pre-commit build \
-        bundle-validate bundle-deploy clean
+        bundle-validate bundle-deploy dashboard clean
 
 # Python environment
 install:
@@ -35,6 +36,10 @@ bundle-validate:
 
 bundle-deploy:
 	databricks bundle deploy -t $(BUNDLE_TARGET)
+
+# Streamlit dashboard
+dashboard:
+	uv run streamlit run streamlit/app.py
 
 # Cleanup
 clean:
