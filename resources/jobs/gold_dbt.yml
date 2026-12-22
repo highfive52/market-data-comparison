@@ -1,0 +1,34 @@
+resources:
+  jobs:
+    gold_dbt_job:
+      name: "[dev] MDC - Gold dbt Build"
+
+      max_concurrent_runs: 1
+
+      tags:
+        project: mdc
+        workload: transformation
+        layer: gold
+        tool: dbt
+
+      tasks:
+        - task_key: build_gold
+          max_retries: 0
+          environment_key: dbt_serverless
+
+          dbt_task:
+            project_directory: ${workspace.file_path}/dbt/market_data_comparison
+            source: WORKSPACE
+            catalog: mdc_dev
+            schema: gold
+            warehouse_id: 423a8bd5e4f893bb
+            commands:
+              - dbt build --select gold_market_bars
+
+      environments:
+        - environment_key: dbt_serverless
+          spec:
+            environment_version: "2"
+            dependencies:
+              - "dbt-core==1.12.8"
+              - "dbt-databricks==1.13.2"

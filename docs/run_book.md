@@ -739,39 +739,362 @@ Schema creation and grants can be managed through deployment resources or by the
 
 ---
 
-## 8. Optional: Configure dbt
+## **8. Optional: Configure dbt with Databricks**
 
-For projects using dbt with Databricks, configure a local profile in:
+dbt can be used to develop and manage SQL transformations against Databricks. Local development uses the dbt CLI, while Databricks executes the SQL and materializes the resulting tables and views.
 
-```text
+This setup uses:
+
+- `dbt-core` and `dbt-databricks`
+- `uv` for dependency management
+- Databricks OAuth authentication
+- A Databricks SQL warehouse
+- Unity Catalog for data organization
+
+### **8.1 Install dbt-databricks**
+
+From the project root, install the Databricks adapter as a development dependency:
+
+```
+uv add --dev dbt-databricks
+```
+
+The Databricks adapter includes dbt Core as a dependency.
+
+Synchronize the environment:
+
+```
+uv sync
+```
+
+Verify the installation:
+
+```
+uv run dbt --version
+```
+
+Use `uv run dbt` for all dbt commands so they execute within the project's managed Python environment.
+
+Commit the updated `pyproject.toml` and `uv.lock` files to preserve reproducible dependency versions.
+
+### **8.2 Create the dbt Project**
+
+Create a dedicated directory for the dbt project:
+
+```
+mkdir -p dbt
+cd dbt
+```
+
+Initialize a dbt project using the Databricks adapter:
+
+```
+uv run dbt init
+```
+
+Follow the interactive prompts to create the project and select the Databricks adapter.
+
+Alternatively, create the project structure manually:
+
+```
+dbt/
+└── market_data_comparison/
+    ├── dbt_project.yml
+    ├── models/
+    │   └── gold/
+    ├── macros/
+    ├── seeds/
+    └── snapshots/
+```
+
+The project name in `dbt_project.yml` must match the corresponding profile name in `profiles.yml`.
+
+A minimal `dbt_project.yml` configuration is:
+
+```
+name: market_data_comparison
+version: "1.0.0"
+config-version: 2
+
+profile: market_data_comparison
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+seed-paths: ["seeds"]
+snapshot-paths: ["snapshots"]
+test-paths: ["tests"]
+
+clean-targets:
+  - "target"
+  - "dbt_packages"
+
+models:
+  market_data_comparison:
+    gold:
+      +materialized: table
+```
+
+This configuration establishes the project and defaults Gold models to table materialization. Individual models can override their materialization when needed.
+
+### **8.3 Configure the Local dbt Profile**
+
+dbt connection profiles are stored outside the project repository:
+
+```
 ~/.dbt/profiles.yml
 ```
 
-The profile should reference the appropriate:
+Create the directory and file if they do not exist:
 
-- Databricks workspace
-- Authentication method
-- Unity Catalog catalog
-- Schema
-- SQL warehouse
+```
+mkdir -p ~/.dbt
+touch ~/.dbt/profiles.yml
+```
 
-Validate the connection:
+Add a Databricks connection profile:
 
-```bash
+```
+market_data_comparison:
+  target: dev
+
+  outputs:
+    dev:
+      type: databricks
+      catalog: mdc_dev
+      schema: gold
+      host: https://<databricks-workspace-host>
+      http_path: <sql-warehouse-http-path>
+      auth_type: oauth
+      threads: 1
+```
+
+Replace the workspace host and SQL warehouse HTTP path with the values from the Databricks workspace.
+
+The profile identifies:
+
+| Setting     | Purpose                              |
+| ----------- | ------------------------------------ |
+| `type`      | Selects the Databricks adapter       |
+| `catalog`   | Unity Catalog destination            |
+| `schema`    | Default schema for dbt models        |
+| `host`      | Databricks workspace URL             |
+| `http_path` | SQL warehouse connection path        |
+| `auth_type` | Databricks OAuth authentication      |
+| `threads`   | Number of concurrent dbt connections |
+
+For this project, the development catalog is `mdc_dev` and the Gold schema is `gold`.
+
+**Security:** `profiles.yml` must remain outside Git. Do not commit workspace credentials, tokens, or authentication files.
+
+### **8.4 Configure OAuth Authentication**
+
+This project uses Databricks OAuth rather than a manually managed personal access token.
+
+The dbt adapter uses the OAuth configuration in `profiles.yml` to authenticate against the Databricks workspace.
+
+In WSL2, the browser command can be set to use the Windows browser through WSL interoperability:
+
+```
+BROWSER=/usr/bin/wslview uv run dbt debug
+```
+
+Complete the browser authentication flow if prompted.
+
+The `dbt debug` command validates the dbt project configuration and attempts to establish a connection to Databricks.
+
+If authentication has already been established, subsequent commands can reuse the available OAuth credentials according to their configured lifetime.
+
+### **8.5 Validate the dbt Connection**
+
+Run:
+
+```
+cd /mnt/c/working/public/market-data-comparison/dbt/market_data_comparison
 uv run dbt debug
 ```
 
-For multi-environment deployments, configure the dbt target to use the corresponding catalog:
+A successful result confirms that:
 
-- `dev` → `mdc_dev`
-- `qa` → `mdc_qa`
-- `prod` → `mdc_prod`
+- The dbt project configuration is valid.
+- The expected profile can be located.
+- The Databricks adapter is installed.
+- Authentication succeeds.
+- The SQL warehouse connection works.
 
-Keep the dbt profile and target configuration consistent with the project's deployment process.
+If connection validation fails, check the workspace host, warehouse HTTP path, OAuth authentication, catalog permissions, and warehouse availability.
 
-For Databricks-managed execution, run dbt through the configured Databricks job when that is the established workflow.
+### **8.6 Configure Multiple Environments**
 
-Do not commit local dbt credentials or profile files to Git.
+For projects using separate Unity Catalog catalogs, configure a dbt target for each environment.
+
+For example:
+
+```
+market_data_comparison:
+  target: dev
+
+  outputs:
+    dev:
+      type: databricks
+      catalog: mdc_dev
+      schema: gold
+      host: https://<databricks-workspace-host>
+      http_path: <sql-warehouse-http-path>
+      auth_type: oauth
+      threads: 1
+
+    qa:
+      type: databricks
+      catalog: mdc_qa
+      schema: gold
+      host: https://<databricks-workspace-host>
+      http_path: <sql-warehouse-http-path>
+      auth_type: oauth
+      threads: 1
+
+    prod:
+      type: databricks
+      catalog: mdc_prod
+      schema: gold
+      host: https://<databricks-workspace-host>
+      http_path: <sql-warehouse-http-path>
+      auth_type: oauth
+      threads: 1
+```
+
+The target determines which catalog and schema dbt uses when materializing models.
+
+Run dbt against a specific target:
+
+```
+cd /mnt/c/working/public/market-data-comparison/dbt/market_data_comparison
+uv run dbt debug --target dev
+uv run dbt debug --target qa
+uv run dbt debug --target prod
+```
+
+Use the development target for routine development. QA and production execution should follow the project's release and approval process.
+
+### **8.7 Develop and Execute dbt Models**
+
+Develop SQL models locally within the dbt project.
+
+For example:
+
+```
+dbt/market_data_comparison/
+└── models/
+    └── gold/
+        └── gold_market_bars.sql
+```
+
+The model can reference upstream Unity Catalog tables using dbt sources and materialize the resulting analytical table in the configured Gold schema.
+
+Common dbt commands:
+
+Validate project configuration:
+
+```
+uv run dbt debug
+```
+
+Resolve package dependencies:
+
+```
+uv run dbt deps
+```
+
+Compile SQL without executing transformations:
+
+```
+uv run dbt compile
+```
+
+Execute models:
+
+```
+uv run dbt run
+```
+
+Run data tests:
+
+```
+uv run dbt test
+```
+
+Build models and run their associated tests:
+
+```
+uv run dbt build
+```
+
+Generate dbt documentation:
+
+```
+uv run dbt docs generate
+```
+
+**Execution boundary:** The dbt CLI runs locally, but the Databricks adapter submits SQL to Databricks. Databricks executes the transformations and owns the resulting tables and views.
+
+### **8.8 dbt Development Workflow**
+
+A recommended development workflow is:
+
+```
+# Navigate to the dbt project
+cd dbt/market_data_comparison
+
+# Validate the connection
+BROWSER=/usr/bin/wslview uv run dbt debug
+
+# Resolve dbt packages
+uv run dbt deps
+
+# Compile SQL
+uv run dbt compile
+
+# Execute transformations in development
+uv run dbt build --target dev
+
+# Generate documentation
+uv run dbt docs generate
+
+# Review project changes
+git status
+git diff
+```
+
+Use Databricks to validate the resulting tables and their contents. A successful local compile does not prove that the transformations executed successfully in Databricks.
+
+### **8.9 Databricks-Managed Execution**
+
+For projects that require scheduled or automated dbt execution, dbt can later be configured as a task in a Databricks Lakeflow Job.
+
+The intended separation of responsibilities is:
+
+- Local development: author and test dbt models.
+- Databricks Asset Bundles: deploy supported project resources.
+- Databricks Jobs: orchestrate dbt execution.
+- dbt: define and manage SQL transformations.
+- Databricks: execute SQL and own the resulting analytical data products.
+
+For projects following this pattern, the dbt project and its dependencies must be made available to the Databricks execution environment.
+
+Automated execution is an optional later step; local dbt development against the Databricks warehouse is sufficient to begin building Gold models.
+
+### **dbt Setup Checklist**
+
+- `dbt-databricks` installed as a development dependency
+- `uv.lock` updated and committed
+- dbt project created
+- `dbt_project.yml` configured
+- Local `~/.dbt/profiles.yml` configured
+- Databricks OAuth authentication completed
+- SQL warehouse connection validated
+- Development target configured
+- `dbt debug` succeeds
+- Initial dbt models compile and execute successfully
+- dbt-generated artifacts and local credentials excluded from Git
 
 ---
 

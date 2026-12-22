@@ -1,0 +1,28 @@
+version: 2
+
+models:
+  - name: gold_market_bars
+    description: >
+      Current, consumer-facing market bar observations from the unified
+      Silver market data table.
+
+    columns:
+      - name: provider
+        description: Market data provider.
+        data_tests:
+          - not_null
+
+      - name: symbol
+        description: Market instrument symbol.
+        data_tests:
+          - not_null
+
+      - name: bar_interval
+        description: Bar aggregation interval.
+        data_tests:
+          - not_null
+
+      - name: bar_timestamp_utc
+        description: UTC timestamp identifying the market bar.
+        data_tests:
+          - not_null

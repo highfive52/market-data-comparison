@@ -4,7 +4,7 @@
 **Project:** `market-data-comparison`
 **Platform:** Databricks Lakehouse
 **Primary Technologies:** Python, Delta Lake, Unity Catalog, Auto Loader, Lakeflow Declarative Pipelines, dbt, Databricks SQL, Streamlit
-**Status:** In Development — Phases 1–3 Complete; Phase 4 Baseline Complete
+**Status:** In Development — Phases 1–3 Complete; Phase 4 Baseline Complete (SCD2 behavioral tests pending); Phase 5 Complete
 
 ---
 
@@ -21,11 +21,11 @@ The project implements a Medallion Architecture consisting of Bronze, Silver, an
 
 The architecture supports repeatable data ingestion, historical storage, standardized data transformations, and analytical comparisons between providers.
 
-The resulting analytical data will be exposed through a multi-tab dashboard that allows users to monitor stock prices and trading volumes while evaluating differences between the two data sources.
+The preferred presentation layer is a locally developed Streamlit application that reads the authoritative Gold data from Databricks. Before building the interface, Phase 6 will validate secure access from the local WSL2 development environment to Databricks tables. If that access pattern is not practical, Databricks SQL dashboards remain the fallback.
 
 The project demonstrates a practical implementation of a modern Databricks lakehouse, incorporating Python-based ingestion, Unity Catalog, Delta Lake, data engineering pipelines, analytical modeling, testing, and dashboard development.
 
-Development takes place locally using WSL2, Git, and `uv`. Databricks is the execution environment for application workloads, data processing, and authoritative application acceptance testing.
+Development takes place locally using WSL2, Git, and `uv`. Databricks owns data storage, ingestion, transformations, dbt execution, and SQL query execution. The Streamlit interface is intended to run locally during development and connect to Databricks through an authenticated access path, which will be tested in Phase 6.
 
 ## 1.2 Project Goals
 
@@ -52,16 +52,16 @@ The primary goals are:
    - Identify missing, unmatched, and potentially anomalous observations.
 
 4. **Analytics and Visualization**
-   - Develop a multi-tab dashboard.
+   - Develop a Streamlit application, subject to successful local-to-Databricks data-access validation.
    - Display price and volume information for the configured symbols.
    - Compare price and volume differences between Alpaca and Yahoo Finance.
-   - Provide visibility into ingestion status and data quality.
+   - Provide useful market-data and provider-comparison views; defer a dedicated data-quality view unless it becomes a justified requirement.
 
 5. **Engineering and Deployment**
    - Implement source-controlled project development.
    - Use Databricks Asset Bundles for deployment and resource management.
    - Use Databricks Jobs and Lakeflow for workload orchestration.
-   - Execute application workloads and acceptance testing within Databricks.
+   - Execute ingestion, transformations, dbt, and SQL queries in Databricks; validate the local Streamlit interface against those cloud-hosted data products.
    - Document the architecture and implementation.
 
 ## 1.3 High-Level Milestones
@@ -72,9 +72,9 @@ The primary goals are:
 | M2 – Data Connectors | Alpaca and Yahoo Finance connectors and historical landing workflows | Complete |
 | M3 – Bronze Layer | Provider-specific Bronze Delta tables | Complete |
 | M4 – Silver Layer | Unified standardized, quality-checked, SCD2 market data | Baseline complete; behavioral tests pending |
-| M5 – Gold Layer | Provider comparison mart | Not Started |
-| M6 – Dashboard | Multi-tab market monitoring dashboard | Not Started |
-| M7 – Orchestration and Operationalization | Automated workloads, testing, scheduling, and operational documentation | Not Started |
+| M5 – Gold Layer | Consumer-facing current market-bar table built with dbt | Complete |
+| M6 – Dashboards | Local Streamlit application backed by Databricks Gold data (Databricks SQL dashboards as fallback) | Not Started |
+| M7 – Orchestration and Operationalization | Automated workloads, scheduling, testing, and operational documentation | Not Started |
 
 ---
 
@@ -171,9 +171,7 @@ Local development uses:
 - Ruff for linting and formatting.
 - pytest for automated testing.
 
-The local environment is used for source code development, dependency management, code quality checks, packaging, and deployment preparation.
-
-Databricks is the execution environment for application workloads, data processing, and application acceptance testing.
+The local environment is used for source code development, dependency management, code quality checks, packaging, deployment preparation, and local Streamlit development. Databricks is the execution environment for ingestion, data processing, dbt builds, and SQL queries against authoritative data. Local-to-Databricks access will be validated before the dashboard architecture is finalized.
 
 ### TR-02: Data Providers
 
@@ -322,22 +320,35 @@ Intervals are half-open: 09:30 belongs to regular trading, and 16:00 belongs to 
 
 This is currently a clock-time classification, not a full exchange calendar. Holiday and early-close handling remains a potential enhancement.
 
-**Gold – Analytical Data Mart**
+**Gold – Consumer-Facing Analytical Data**
 
-Planned primary model:
+Implemented primary table:
 
-`gold_market_data_comparison`
+`mdc_dev.gold.gold_market_bars`
+
+Source:
+
+`mdc_dev.silver.silver_market_bars`
 
 Responsibilities:
 
-- Align provider observations.
-- Calculate price differences.
-- Calculate volume differences.
-- Identify unmatched observations.
-- Support session-specific comparisons.
-- Provide dashboard-ready analytical data.
+- Select only current Silver SCD2 records.
+- Expose a consumer-facing market-bar contract.
+- Retain provider identity, symbol, interval, UTC timestamp, trading context, OHLCV, and meaningful provider-specific market attributes.
+- Exclude SCD2 implementation fields, ingestion lineage, processing metadata, source-file metadata, and internal quality-processing fields.
+- Provide a stable analytical source for Databricks SQL dashboards.
 
-Gold models should retain underlying provider values alongside calculated differences.
+The Gold business key is:
+
+`provider + symbol + bar_interval + bar_timestamp_utc`
+
+The initial Gold implementation is a direct Silver-to-Gold transformation. No persisted staging passthrough model is required.
+
+dbt develops and tests the transformation locally, while Databricks executes the dbt project and owns the resulting Gold table.
+
+Cross-provider comparison calculations are initially implemented as Databricks SQL dashboard datasets. A separate dbt comparison model may be introduced later if those calculations become a reusable analytical product.
+
+Gold does not filter current records using `is_valid` in the initial implementation.
 
 ### TR-06: Ingestion and Lineage Metadata
 
@@ -376,57 +387,67 @@ Auto Loader file metadata is used where appropriate rather than manually reconst
 
 ### TR-07: Data Comparison Calculations
 
-Alpaca IEX will serve as the comparison baseline.
+Yahoo Finance will serve as the percentage-difference baseline for the initial provider comparison dashboard.
 
 Percentage differences will be calculated as:
 
-`((Yahoo Value - Alpaca Value) / Alpaca Value) * 100`
+`((Alpaca Value - Yahoo Value) / Yahoo Value) * 100`
 
-Calculations will be performed independently for:
+Calculations will initially include:
 
-- Open price.
-- High price.
-- Low price.
-- Close price.
-- Volume.
+- Close price percentage difference.
+- Trading volume percentage difference.
 
-When the Alpaca baseline is zero or null, the percentage difference will be null.
+Provider observations will be aligned using:
 
-The model must distinguish matched observations from observations that exist in only one provider.
+`symbol + bar_interval + bar_timestamp_utc`
 
-Comparisons must account for trading-session classification. Session-specific comparisons should not treat legitimate differences in provider coverage as ingestion failures.
+Only matching timestamps will be included in matched-observation percentage calculations.
+
+When the Yahoo baseline is zero or null, the percentage difference will be null.
+
+The dashboard must distinguish matched observations from observations available in only one provider. Unmatched observations must not be silently converted to zero or treated as valid percentage comparisons.
+
+Comparisons must account for trading-session classification. Differences in provider coverage are expected and should be visible rather than treated automatically as ingestion failures.
 
 ### TR-08: Dashboard Requirements
 
-The dashboard will use Streamlit and query Gold-layer data through Databricks SQL.
+The preferred dashboard is a locally developed Streamlit application backed by the Gold table through an authenticated Databricks SQL connection. Phase 6 must first prove that the local WSL2 environment can securely query the Databricks table. Databricks SQL dashboards remain the fallback if this approach is not viable.
 
-It will contain three primary tabs:
+**Dashboard 1 – Provider Market Data Explorer (Streamlit view)**
 
-**Tab 1 – Market Overview**
+Purpose: Display provider-specific stock price and trading volume information.
 
-- Display selected stock symbols.
-- Show one-minute price charts.
-- Show trading volume charts.
-- Allow symbol and date filtering.
-- Support provider-specific views or overlays.
+Requirements:
 
-**Tab 2 – Provider Comparison**
+- Symbol selection.
+- Provider selection: Alpaca, Yahoo, or both.
+- Date and time-range filtering.
+- Price chart displaying market movement.
+- Volume chart beneath the price chart.
+- Shared time axis for price and volume.
+- Ability to compare provider observations visually.
 
-- Compare Alpaca and Yahoo prices.
-- Compare Alpaca and Yahoo trading volumes.
-- Display percentage differences over time.
-- Compare differences across symbols.
-- Display average, median, and maximum differences.
-- Support filtering by trading session.
+The dashboard should provide a familiar market-data experience similar to a Yahoo Finance historical price chart.
 
-**Tab 3 – Data Quality**
+**Dashboard 2 – Provider Comparison (Streamlit view)**
 
-- Display ingestion status.
-- Show observations collected by provider.
-- Identify missing and unmatched bars.
-- Show duplicate and invalid records.
-- Display last successful ingestion timestamps.
-- Show provider trading-session coverage.
+Purpose: Evaluate differences between Alpaca and Yahoo observations at matching bar timestamps.
+
+Requirements:
+
+- Align observations by symbol, interval, and UTC bar timestamp.
+- Calculate close-price percentage differences.
+- Calculate volume percentage differences.
+- Display price percentage difference as a line.
+- Display volume percentage difference as columns in a combination chart.
+- Display matched observation counts.
+- Display average and maximum absolute percentage differences.
+- Support symbol, date, interval, and trading-session filtering.
+- Handle null and zero denominators explicitly.
+- Distinguish unmatched observations from matched comparisons.
+
+The initial comparison calculations will be implemented in the dashboard query layer rather than as additional persisted Gold tables. Reusable comparison products may be promoted into dbt models later. The Streamlit application should query Databricks rather than maintain a separate local copy of the Gold data.
 
 ## 2.3 High-Level Data Flow
 
@@ -459,28 +480,29 @@ It will contain three primary tabs:
           UNIFIED SILVER SCD2 TABLE
                     |
                     v
-              GOLD DATA MART
+          dbt / GOLD MARKET BARS
                     |
                     v
-              DATABRICKS SQL
+          DATABRICKS SQL WAREHOUSE
+                    |
+          AUTHENTICATED DATA ACCESS
                     |
                     v
-           STREAMLIT DASHBOARD
+          LOCAL STREAMLIT APPLICATION
+             /                 \
+     Market Data Explorer   Provider Comparison
 ```
 
-The two ingestion processes operate independently and converge in the unified Silver layer.
-
-All ingestion, transformation, analytical processing, and application execution will take place in Databricks.
-
+The two ingestion processes operate independently and converge in the unified Silver layer. Databricks remains the system of record and executes data processing and SQL queries. The Streamlit application is intended to run locally during development and consume Gold data through an authenticated connection. Phase 6 will validate this access pattern before committing to the dashboard implementation. Delta Sharing will be evaluated only if direct Databricks SQL access does not satisfy a demonstrated requirement.
 ---
 
 # 3. EXECUTION
 
 ## 3.1 Implementation Plan
 
-Implementation proceeds incrementally, with each phase deployed and validated in the Databricks development environment before moving to the next.
+Implementation proceeds incrementally, with each data-platform phase deployed and validated in the Databricks development environment before moving to the next.
 
-Local development produces source-controlled code and deployment artifacts. Databricks executes the deployed workloads and authoritative application tests.
+Local development produces source-controlled code and deployment artifacts. Databricks executes the ingestion, transformation, dbt, and SQL workloads. Local Streamlit development and its authenticated connection to Databricks will be validated during Phase 6.
 
 ### Phase 1 – Project Foundation
 
@@ -611,40 +633,61 @@ The initial load contains 6,296 current versions and zero historical versions.
 
 Before fully closing Phase 4, controlled tests must verify that exact duplicate observations do not create new versions and that changed market attributes create new SCD2 versions while preserving the previous values.
 
-### Phase 5 – Gold Data Mart
+### Phase 5 – Gold Analytics with dbt
 
-Develop analytical models using dbt.
-
-Tasks:
-
-- Create provider staging models.
-- Align provider observations.
-- Join on provider-independent comparison dimensions such as symbol, interval, and minute timestamp.
-- Support session-specific comparisons.
-- Calculate percentage differences.
-- Calculate absolute differences.
-- Identify unmatched records.
-- Create dashboard-ready analytical models.
-- Implement dbt tests.
-- Execute dbt builds and tests in Databricks.
-
-Deliverable: `gold_market_data_comparison`.
-
-### Phase 6 – Dashboard Development
-
-Develop the Streamlit dashboard.
+Develop and deploy the consumer-facing Gold market-bar model using dbt.
 
 Tasks:
 
-- Configure Databricks SQL connectivity.
-- Build Market Overview tab.
-- Build Provider Comparison tab.
-- Build Data Quality tab.
-- Implement symbol, date, and session filters.
-- Optimize analytical queries.
-- Deploy and validate the dashboard in Databricks.
+- Configure a local dbt development environment isolated from application dependencies.
+- Configure dbt Databricks connectivity.
+- Build `gold_market_bars` from current Silver records only (`__END_AT IS NULL`).
+- Define and enforce the Gold consumer-facing schema.
+- Exclude Silver SCD2 implementation fields and operational/ingestion lineage from Gold.
+- Implement dbt schema, uniqueness, non-null, and provider/symbol coverage tests.
+- Deploy a Databricks Job to execute the dbt build.
+- Validate Gold against current Silver records in Databricks, including record-level parity.
 
-Deliverable: Functional multi-tab dashboard running in the Databricks environment.
+Deliverable: Validated `mdc_dev.gold.gold_market_bars` table managed through dbt and executed by Databricks.
+
+**Status: Complete**
+
+Validation results:
+
+- Databricks dbt build: 8/8 resources passed (one model and seven tests).
+- dbt data tests: 7/7 passed.
+- Databricks Phase 5 validation notebook: 13/13 checks passed.
+- Current Silver records: 6,296.
+- Gold records: 6,296.
+- Record-level comparison found no missing, additional, or altered Gold contract records.
+
+### Phase 6 – Streamlit Dashboard and Databricks Data Access
+
+The preferred interface is a locally developed Streamlit application. The first Phase 6 milestone is not chart development; it is proving that the local WSL2 development environment can securely read the authoritative Gold table in Databricks.
+
+Initial data-access test:
+
+- Confirm the supported local-to-Databricks access method, starting with the Databricks SQL connector/warehouse.
+- Authenticate using an approved OAuth-based method; do not hard-code credentials or commit secrets.
+- Verify Unity Catalog permissions allow the development identity to read `mdc_dev.gold.gold_market_bars`.
+- Execute a small query from the local environment and compare its results with the same query run in Databricks SQL.
+- Confirm the local application receives query results without creating or maintaining a separate local system of record.
+- Measure basic query latency and test parameterized filters.
+- Document the permissions, authentication setup, and local configuration.
+- Evaluate Delta Sharing only if direct SQL access fails to meet a concrete access, performance, or deployment requirement.
+
+If direct access is successful, build two Streamlit views:
+
+- **Provider Market Data Explorer:** symbol, provider, interval, and date/time filters; price chart; volume chart; shared time axis.
+- **Provider Comparison:** align Alpaca and Yahoo observations by symbol, interval, and UTC timestamp; calculate close-price and volume percentage differences; display price as a line and volume as columns; show matched-bar count and average/maximum absolute differences.
+
+Validate dashboard calculations against independent Databricks SQL results. Handle null/zero Yahoo denominators and unmatched observations explicitly. Unmatched observations must not be converted to zero or included in matched percentage calculations.
+
+If the local access pattern is not viable, use Databricks SQL dashboards as the fallback rather than introducing an unnecessary data-copy architecture.
+
+Deliverable: A working local Streamlit application with two analytical views, backed by Databricks Gold data; or a documented, validated decision to use Databricks SQL dashboards.
+
+**Status: Not Started — local data-access feasibility test is the first task**
 
 ### Phase 7 – Orchestration and Operationalization
 
@@ -662,6 +705,8 @@ Tasks:
 - Document deployment and execution procedures.
 
 Deliverable: Operational development environment and documented runbook.
+
+**Status: Not Started**
 
 ## 3.2 Implementation Data Flows
 
@@ -688,7 +733,7 @@ Auto Loader / Bronze Delta
 Unified Silver Transformation
         |
         v
-Gold Comparison Mart
+Gold Market Bars
 ```
 
 **Yahoo ingestion flow**
@@ -712,26 +757,28 @@ Auto Loader / Bronze Delta
 Unified Silver Transformation
         |
         v
-Gold Comparison Mart
+Gold Market Bars
 ```
 
 **Analytics flow**
 
 ```text
-Gold Delta Tables
+Gold Market Bars (Databricks)
         |
         v
-Databricks SQL
+Databricks SQL Warehouse
         |
         v
-Streamlit Application
+Authenticated SQL connection
         |
-        +-- Market Overview
+        v
+Local Streamlit Application
         |
+        +-- Provider Market Data Explorer
         +-- Provider Comparison
-        |
-        +-- Data Quality
 ```
+
+A dedicated data-quality dashboard is deferred from the initial scope. Data-quality indicators may be added to the two primary views when they directly support interpretation of the market data.
 
 Continuous streaming ingestion may be introduced as a future enhancement after the batch implementation is validated.
 
@@ -756,9 +803,9 @@ Continuous streaming ingestion may be introduced as a future enhancement after t
 | Orchestration | Databricks Jobs |
 | Analytical modeling | dbt-databricks |
 | Query engine | Databricks SQL |
-| Dashboard | Streamlit |
+| Dashboard | Streamlit (preferred; subject to Phase 6 access validation) |
 | Deployment | Databricks Asset Bundles |
-| Test execution | Databricks compute and Jobs |
+| Test execution | Local pytest/Ruff for development; Databricks Jobs and notebooks for cloud validation |
 
 ## 3.4 Repository Structure
 
@@ -766,6 +813,16 @@ The repository is organized around provider connectors, ingestion Jobs, Lakeflow
 
 ```text
 market-data-comparison/
+├── dbt/
+│   └── market_data_comparison/
+│       ├── models/
+│       │   └── gold/
+│       │       ├── gold_market_bars.sql
+│       │       └── schema.yml
+│       └── tests/
+│           ├── gold_market_bars_unique_grain.sql
+│           ├── gold_market_bars_schema_contract.sql
+│           └── gold_market_bars_provider_symbol_coverage.sql
 │
 ├── src/
 │   └── market_data_comparison/
@@ -796,15 +853,19 @@ market-data-comparison/
 │       ├── test_alpaca.py
 │       └── test_yahoo.py
 │
+├── notebooks/
+│   └── validation/
+│       ├── phase_2.py
+│       ├── phase_3.py
+│       ├── phase_4.py
+│       └── phase_5.py
+│
 ├── docs/
 │   ├── development/
 │   │   ├── phase_2.md
 │   │   ├── phase_3.md
-│   │   └── phase_4.md
-│   ├── validation/
-│   │   ├── phase_2.py
-│   │   ├── phase_3.py
-│   │   └── phase_4.py
+│   │   ├── phase_4.md
+│   │   └── phase_5.md
 │   ├── architecture.md
 │   └── project_plan.md
 │
@@ -815,7 +876,7 @@ market-data-comparison/
 └── README.md
 ```
 
-The repository will expand as Gold models, dashboard components, and additional Databricks resources are implemented.
+The repository will expand as dashboard components and additional Databricks resources are implemented. The Streamlit application directory and its dependency/configuration files will be added during Phase 6 after the data-access feasibility test.
 
 The `tests/` directory contains test source code. Automated application test execution is intended to use Databricks compute rather than the local development environment.
 
@@ -838,20 +899,14 @@ The local environment is used for:
 
 Databricks is the execution environment for:
 
-- Python application execution.
-- Automated application testing.
-- Integration testing.
-- Data ingestion.
-- Unity Catalog Volume storage.
-- Delta table storage.
-- Auto Loader execution.
-- Lakeflow pipeline execution.
+- Provider ingestion Jobs.
+- Unity Catalog Volume and Delta table storage.
+- Auto Loader and Lakeflow pipeline execution.
 - dbt execution and testing.
-- Databricks SQL analytics.
-- Streamlit dashboard execution.
-- User acceptance testing.
+- Databricks SQL query execution.
+- Data-platform integration and validation workloads.
 
-**Local development and cloud execution are intentionally separated.** Source code is maintained locally, but application workloads and authoritative application testing run in Databricks.
+The Streamlit application is intended to run locally during development and query Databricks through an authenticated SQL connection. This is a design target, not yet a validated capability; Phase 6 begins by testing the access path, identity permissions, credential handling, and query behavior. Databricks SQL dashboards remain the fallback if local access is not viable.
 
 ---
 
@@ -859,7 +914,7 @@ Databricks is the execution environment for:
 
 Testing is performed at three levels: unit, integration, and user acceptance.
 
-Databricks is the intended execution environment for application tests and acceptance testing. Local development checks provide code quality and development feedback and are not a substitute for cloud validation.
+Local pytest and Ruff checks provide rapid development feedback. Databricks Jobs and notebooks validate cloud ingestion, transformation, dbt execution, and data contracts. If Streamlit is used, local UI and connection tests will run from the WSL2 development environment against Databricks-hosted data.
 
 ## 4.1 Unit Testing
 
@@ -945,16 +1000,18 @@ Integration testing validates the interaction between components and the Databri
 
 ### Dashboard Integration
 
-- Verify Databricks SQL connectivity.
-- Confirm dashboard queries return expected data.
-- Validate filters and chart behavior.
-- Confirm all three tabs display the correct analytical results.
+- Verify authenticated connectivity from the local WSL2 environment to the Databricks SQL warehouse.
+- Verify Unity Catalog read permissions for `mdc_dev.gold.gold_market_bars`.
+- Compare results returned locally with the same query executed in Databricks.
+- Validate parameterized filters and query behavior.
+- Confirm the application does not require a separately maintained local copy of Gold data.
+- Validate both Streamlit views, or the Databricks SQL dashboard fallback if selected.
 
-Integration tests execute in Databricks using deployed application components, configured data resources, and appropriate compute.
+Data-platform integration tests execute in Databricks using deployed resources and appropriate compute. Local Streamlit connectivity and UI integration tests execute from WSL2 against the Databricks SQL warehouse.
 
 ## 4.3 User Acceptance Testing (UAT)
 
-UAT will be performed within the Databricks development environment to validate that the completed solution satisfies the business requirements.
+UAT validates the Databricks data platform and the selected dashboard experience. Data processing and SQL queries execute in Databricks. If the preferred architecture is viable, the Streamlit interface is exercised from the local development environment against Databricks-hosted Gold data.
 
 ### UAT-01: Market Data Collection
 
@@ -977,7 +1034,7 @@ Acceptance criteria:
 - Historical observations remain available after subsequent ingestion runs.
 - Data can be queried through Databricks SQL.
 
-### UAT-03: Market Overview Dashboard
+### UAT-03: Provider Market Data Explorer
 
 **Objective:** Confirm users can monitor stock prices and trading volumes.
 
@@ -989,7 +1046,7 @@ Acceptance criteria:
 - Date and symbol filters operate correctly.
 - Provider data can be distinguished.
 
-### UAT-04: Provider Comparison Dashboard
+### UAT-04: Provider Comparison
 
 **Objective:** Confirm differences between Alpaca and Yahoo are calculated and displayed correctly.
 
@@ -1003,20 +1060,9 @@ Acceptance criteria:
 - Null or zero baseline values do not produce invalid percentages.
 - Session-specific comparisons use consistent session classifications.
 
-### UAT-05: Data Quality Dashboard
+A dedicated data-quality dashboard is deferred from the initial release. Relevant quality, coverage, or freshness indicators may be included in the two primary dashboard views where they help explain the data.
 
-**Objective:** Confirm users can assess data availability and ingestion reliability.
-
-Acceptance criteria:
-
-- Ingestion status is visible.
-- Provider record counts are available.
-- Missing observations are identifiable.
-- Duplicate records are identifiable.
-- Data freshness is displayed.
-- Provider session coverage is visible.
-
-### UAT-06: End-to-End Execution
+### UAT-05: End-to-End Execution
 
 **Objective:** Validate the entire solution within Databricks.
 
@@ -1025,23 +1071,24 @@ Acceptance criteria:
 - Both ingestion jobs complete successfully.
 - Bronze and Silver transformations execute successfully.
 - Gold models build successfully.
-- Dashboard data refreshes following successful ingestion.
+- The dashboard reflects the latest successful Gold build when queried.
 - Operational failures can be identified through logs and job status.
 - Required automated tests pass in Databricks.
 
 ## 4.4 Test Management and Results
 
-Databricks will serve as the centralized environment for authoritative application test execution and result inspection.
+Databricks is the authoritative environment for cloud data-platform validation. Local checks remain appropriate for Python unit tests, code quality, and Streamlit UI/connectivity tests.
 
 The testing workflow will:
 
 1. Maintain test source code in the Git repository.
-2. Deploy test code and required dependencies to Databricks.
-3. Execute unit and integration tests using Databricks compute.
-4. Capture execution status, test results, and logs.
-5. Investigate and resolve failures through local code changes.
-6. Redeploy and rerun affected tests in Databricks.
-7. Retain test execution evidence for milestone validation.
+2. Run local pytest and Ruff checks during development.
+3. Deploy data-platform code and required dependencies to Databricks.
+4. Execute pipeline, dbt, and data-contract validation using Databricks compute.
+5. Execute local Streamlit connectivity and UI checks against Databricks when that architecture is validated.
+6. Capture execution status, test results, and logs in the appropriate environment.
+7. Investigate failures through local code changes and rerun the affected tests.
+8. Retain test execution evidence for milestone validation.
 
 The implementation should use dedicated test jobs or tasks where they provide value and can be integrated into the broader orchestration workflow.
 
@@ -1052,12 +1099,13 @@ The project will be considered complete when:
 1. Both data providers are successfully integrated.
 2. Bronze, Silver, and Gold layers are operational.
 3. One-minute stock bars are persistently stored and queryable.
-4. The provider comparison mart produces validated results.
-5. All three dashboard tabs are functional.
-6. Unit tests pass in Databricks.
-7. Integration tests pass in Databricks.
-8. User acceptance criteria are satisfied in Databricks.
-9. Deployment and operational documentation are complete.
+4. SCD2 exact-repeat and correction behavior is validated.
+5. Provider-comparison calculations are validated against matched Gold observations.
+6. The Provider Market Data Explorer and Provider Comparison views are functional in Streamlit, or in the documented Databricks SQL dashboard fallback.
+7. Local-to-Databricks access is authenticated, permissioned, and documented if Streamlit is used.
+8. Unit and integration tests pass in the applicable execution environments.
+9. User acceptance criteria are satisfied.
+10. Deployment and operational documentation are complete.
 
 ---
 
@@ -1244,7 +1292,7 @@ This keeps Bronze processing lineage distinct from the original extraction metad
 
 Validation notebook:
 
-`docs/validation/phase_3.py`
+`notebooks/validation/phase_3.py`
 
 The notebook executed successfully in Databricks.
 
@@ -1348,7 +1396,7 @@ Ingestion metadata, processing metadata, file lineage, derived fields, and quali
 
 Validation notebook:
 
-`docs/validation/phase_4.py`
+`notebooks/validation/phase_4.py`
 
 The notebook executed successfully in Databricks.
 
@@ -1418,14 +1466,145 @@ Controlled tests remain:
 - [ ] Exact-repeat SCD2 behavioral test.
 - [ ] Changed-observation SCD2 behavioral test.
 
-## 5.5 Subsequent Phases
+## 5.5 Phase 5 — Gold Analytics with dbt
+
+**Status: Complete**
+
+Phase 5 implemented the consumer-facing Gold market-bar table using dbt. The dbt project is developed locally, while the Databricks Job executes the build and creates the authoritative Gold table in Databricks.
+
+### Gold target and source
+
+```text
+Target: mdc_dev.gold.gold_market_bars
+Source: mdc_dev.silver.silver_market_bars
+```
+
+The model selects current Silver SCD2 records only:
+
+```sql
+WHERE __END_AT IS NULL
+```
+
+### Gold grain and contract
+
+The Gold grain is:
+
+```text
+provider + symbol + bar_interval + bar_timestamp_utc
+```
+
+The 19-column consumer-facing contract is:
+
+1. `provider`
+2. `symbol`
+3. `bar_interval`
+4. `bar_timestamp_utc`
+5. `trading_date`
+6. `trading_session`
+7. `local_timestamp`
+8. `open`
+9. `high`
+10. `low`
+11. `close`
+12. `volume`
+13. `trade_count`
+14. `vwap`
+15. `adj_close`
+16. `dividends`
+17. `stock_splits`
+18. `provider_feed`
+19. `adjustment`
+
+Gold intentionally excludes SCD2 implementation fields (`__START_AT`, `__END_AT`), extraction and processing timestamps/identifiers, job-run metadata, source-file metadata, rescued-data fields, and internal data-quality processing fields. The initial Gold model does not filter current records using `is_valid`.
+
+The model is a direct Silver-to-Gold transformation. No persisted staging passthrough model or separate comparison mart was introduced. Cross-provider calculations remain dashboard-query logic initially and may be promoted to dbt only if they become reusable analytical products.
+
+### dbt implementation and execution
+
+- dbt project: `dbt/market_data_comparison/`.
+- Gold model: `models/gold/gold_market_bars.sql`.
+- Schema tests: `models/gold/schema.yml`.
+- Singular tests:
+  - `tests/gold_market_bars_unique_grain.sql`
+  - `tests/gold_market_bars_schema_contract.sql`
+  - `tests/gold_market_bars_provider_symbol_coverage.sql`
+- Databricks Job: `[dev] MDC - Gold dbt Build`.
+- Job command: `dbt build --select gold_market_bars`.
+- dbt Core: 1.12.8.
+- dbt Databricks adapter: 1.13.2.
+
+The dbt CLI environment is isolated from the root application dependencies to avoid the incompatible Databricks SDK constraints between the application and dbt adapter environments. The Databricks Job uses a serverless dbt environment and executes the build against catalog `mdc_dev`, schema `gold`, and the configured SQL warehouse.
+
+### Databricks dbt build results
+
+The Databricks Job completed successfully:
+
+```text
+Found 1 model, 7 data tests
+1 model created successfully
+7 data tests passed
+PASS=8 WARN=0 ERROR=0 SKIP=0 NO-OP=0 REUSED=0 TOTAL=8
+```
+
+This is cloud execution evidence: the model was materialized and all seven dbt tests passed in the Databricks Job.
+
+### Phase 5 validation notebook
+
+Validation notebook:
+
+`notebooks/validation/phase_5.py`
+
+The notebook completed all 13 checks:
+
+| Validation area | Result |
+|---|---|
+| Silver source table exists | PASS |
+| Gold target table exists | PASS |
+| Silver source contains required columns | PASS |
+| Gold contains all contract columns | PASS |
+| Gold contains only contract columns | PASS |
+| Gold excludes operational and SCD2 metadata | PASS |
+| Current Silver and Gold total row counts match | PASS |
+| Current Silver and Gold row counts match by provider | PASS |
+| Gold business-key columns are non-null | PASS |
+| Gold business key is unique | PASS |
+| Gold preserves provider and symbol coverage | PASS |
+| Every current Silver contract record exists in Gold | PASS |
+| Gold contains no additional or altered contract records | PASS |
+
+### Validated data parity
+
+| Provider | Current Silver rows | Gold rows |
+|---|---:|---:|
+| Alpaca | 3,176 | 3,176 |
+| Yahoo Finance | 3,120 | 3,120 |
+| **Total** | **6,296** | **6,296** |
+
+The final two notebook checks compare the record sets in both directions. They confirm there are no current Silver records missing from Gold and no additional or altered Gold contract records. This validates record-level parity, not merely matching aggregate row counts.
+
+### Phase 5 completion evidence
+
+- [x] Gold table created and managed by dbt.
+- [x] Gold filters to current Silver SCD2 records.
+- [x] Consumer-facing 19-column schema validated.
+- [x] Operational, lineage, and SCD2 metadata excluded from Gold.
+- [x] Seven dbt tests passed in the Databricks Job.
+- [x] Databricks dbt build completed: 8/8 resources passed.
+- [x] Phase 5 Databricks validation notebook completed: 13/13 checks passed.
+- [x] Current Silver-to-Gold row parity confirmed: 6,296 records.
+- [x] Bidirectional record-level parity confirmed.
+
+**Phase 5 result: Complete.** The Gold table is ready to serve as the stable analytical source for Phase 6 dashboard development.
+
+## 5.6 Subsequent Phases
 
 | Phase | Description | Status |
 |---|---|---|
-| Phase 5 | Gold dbt analytical models | Not Started |
-| Phase 6 | Streamlit dashboard | Not Started |
+| Phase 4 remaining work | Exact-repeat and changed-observation SCD2 behavioral tests | Pending |
+| Phase 6 | Streamlit dashboard and local Databricks data-access validation | Not Started |
 | Phase 7 | Orchestration and operationalization | Not Started |
 
+Phase 4 baseline validation is complete, but its SCD2 behavioral tests remain outstanding. Phase 6 should begin with the local-to-Databricks access feasibility test before Streamlit chart implementation. Phase 7 remains deferred until the analytical and dashboard workflows are established.
 ---
 
 # 6. IMPLEMENTATION PRINCIPLES
@@ -1445,7 +1624,7 @@ Use managed Databricks capabilities for deployment, storage, ingestion, transfor
 - Lakeflow manages Silver transformations and SCD2 history.
 - dbt manages Gold analytical models.
 - Databricks SQL serves analytical queries.
-- Streamlit provides the dashboard interface.
+- Streamlit is the preferred local dashboard interface, subject to successful authenticated access to Databricks Gold data; Databricks SQL dashboards are the fallback.
 
 Avoid multiple tools managing the same data objects.
 
@@ -1473,9 +1652,13 @@ Ingestion metadata, processing metadata, and technical lineage do not independen
 
 Provider coverage differences are expected and must be represented explicitly. Silver classifies sessions rather than forcing provider datasets to have identical row counts.
 
+### Local interface, Databricks data ownership
+
+The preferred Streamlit interface is developed and run locally during development. It reads the authoritative Gold table through Databricks SQL using authenticated, least-privilege access. Do not create a second local system of record or copy Gold data to local storage by default. Validate direct SQL access first; evaluate Delta Sharing only if a concrete requirement is not met by the SQL connection.
+
 ### Cloud execution
 
-Develop locally, but execute application workloads and authoritative application tests in Databricks.
+Databricks executes ingestion, transformations, dbt builds, and SQL queries. The local Streamlit interface consumes query results; it does not own or materialize the analytical data platform.
 
 ### Incremental implementation
 
@@ -1496,11 +1679,12 @@ The project will be considered complete when:
 - Provider observations are retained in Unity Catalog Volumes.
 - Bronze, Silver, and Gold layers are operational.
 - Trading-session classification is implemented.
-- SCD2 correction and exact-repeat behavior are validated.
 - Ingestion and transformation lineage is available.
 - Provider comparisons are calculated and validated.
-- The Gold data mart is queryable through Databricks SQL.
-- The Streamlit dashboard provides all three required views.
-- Automated unit and integration tests pass in Databricks.
+- The Gold market-bar table is queryable through Databricks SQL.
+- Provider comparison calculations are validated against matched Gold observations.
+- The Provider Market Data Explorer and Provider Comparison views are functional in Streamlit, or in the documented Databricks SQL dashboard fallback.
+- If Streamlit is used, local-to-Databricks authentication, Unity Catalog permissions, and query behavior are validated and documented.
+- Automated unit and integration tests pass in their appropriate execution environments.
 - User acceptance criteria are satisfied.
 - Deployment and operational documentation are complete.
