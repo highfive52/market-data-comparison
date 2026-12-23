@@ -4,7 +4,8 @@
 from pyspark import pipelines as dp
 from pyspark.sql import functions as F
 
-RAW_SOURCE = "/Volumes/mdc_dev/bronze/raw_market_data/provider=yahoo/"
+CATALOG = spark.conf.get("mdc.catalog")
+RAW_SOURCE = f"/Volumes/{CATALOG}/bronze/raw_market_data/provider=yahoo/"
 
 
 @dp.table(

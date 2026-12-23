@@ -1,0 +1,120 @@
+
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - dev
+      - qa
+  push:
+    branches:
+      - dev
+      - qa
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: Python quality and tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Ruff lint
+        run: uv run ruff check .
+
+      - name: Ruff format
+        run: uv run ruff format --check .
+
+      - name: Run tests
+        run: uv run pytest
+
+      - name: Build wheel
+        run: uv build --wheel
+
+  dbt:
+    name: dbt project validation
+    runs-on: ubuntu-latest
+    env:
+      DATABRICKS_HOST: ${{ vars.DATABRICKS_HOST }}
+      DATABRICKS_HTTP_PATH: ${{ vars.DATABRICKS_HTTP_PATH }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Install dbt
+        run: |
+          uv tool install dbt-core==1.12.8 \
+            --with dbt-databricks==1.13.2
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Configure temporary dbt profile
+        run: |
+          mkdir -p "$RUNNER_TEMP/dbt-profiles"
+
+          cat > "$RUNNER_TEMP/dbt-profiles/profiles.yml" <<'EOF'
+          market_data_comparison:
+            target: dev
+            outputs:
+              dev:
+                type: databricks
+                catalog: mdc_dev
+                schema: gold
+                host: "{{ env_var('DATABRICKS_HOST') }}"
+                http_path: "{{ env_var('DATABRICKS_HTTP_PATH') }}"
+                auth_type: oauth
+                threads: 1
+              qa:
+                type: databricks
+                catalog: mdc_qa
+                schema: gold
+                host: "{{ env_var('DATABRICKS_HOST') }}"
+                http_path: "{{ env_var('DATABRICKS_HTTP_PATH') }}"
+                auth_type: oauth
+                threads: 1
+          EOF
+
+      - name: Parse dbt dev
+        env:
+          DBT_PROFILES_DIR: ${{ runner.temp }}/dbt-profiles
+        run: |
+          dbt parse \
+            --project-dir dbt/market_data_comparison \
+            --target dev
+
+      - name: Parse dbt qa
+        env:
+          DBT_PROFILES_DIR: ${{ runner.temp }}/dbt-profiles
+        run: |
+          dbt parse \
+            --project-dir dbt/market_data_comparison \
+            --target qa

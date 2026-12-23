@@ -2,7 +2,7 @@ WITH silver_current AS (
     SELECT DISTINCT
         provider,
         symbol
-    FROM {{ target.catalog }}.silver.silver_market_bars
+    FROM {{ source('market_data', 'silver_market_bars') }}
     WHERE __END_AT IS NULL
 ),
 

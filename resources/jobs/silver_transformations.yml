@@ -1,7 +1,7 @@
 resources:
   jobs:
     silver_transformations_job:
-      name: "[dev] MDC - Silver Transformations"
+      name: "[${var.environment}] MDC - Silver Transformations"
 
       max_concurrent_runs: 1
 

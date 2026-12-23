@@ -26,6 +26,6 @@ SELECT
     provider_feed,
     adjustment
 
-FROM mdc_dev.silver.silver_market_bars
+FROM {{ source('market_data', 'silver_market_bars') }}
 
 WHERE __END_AT IS NULL

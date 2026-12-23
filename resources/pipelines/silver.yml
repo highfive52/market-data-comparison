@@ -1,16 +1,18 @@
 resources:
   pipelines:
     silver_transformations:
-      name: "[dev] MDC - Silver Transformations"
 
-      catalog: mdc_dev
+      name: "[${var.environment}] MDC - Silver Transformations"
+
+      catalog: ${var.catalog}
       schema: silver
+
+      configuration:
+        mdc.catalog: ${var.catalog}
 
       serverless: true
       edition: ADVANCED
       channel: CURRENT
-
-      continuous: false
 
       libraries:
         - file:

@@ -10,10 +10,34 @@ artifacts:
     build: uv build --wheel
     path: .
 
+variables:
+  catalog:
+    description: Unity Catalog for the deployment environment
+
+  environment:
+    description: Deployment environment name
+
+  warehouse_id:
+    description: Databricks SQL warehouse ID for dbt execution
+
 targets:
   dev:
     mode: development
     default: true
+    variables:
+      catalog: mdc_dev
+      environment: dev
+      warehouse_id: 423a8bd5e4f893bb
     workspace:
       host: https://dbc-82a27b1c-6768.cloud.databricks.com
       root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+
+  qa:
+    mode: production
+    variables:
+      catalog: mdc_qa
+      environment: qa
+      warehouse_id: 423a8bd5e4f893bb
+    workspace:
+      host: https://dbc-82a27b1c-6768.cloud.databricks.com
+      root_path: /Workspace/Users/eric.r.dyke@gmail.com/.bundle/${bundle.name}/${bundle.target}
