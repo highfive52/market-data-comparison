@@ -1,7 +1,7 @@
 resources:
   jobs:
     gold_dbt_job:
-      name: "[dev] MDC - Gold dbt Build"
+      name: "[${var.environment}] MDC - Gold dbt Build"
 
       max_concurrent_runs: 1
 
@@ -19,9 +19,9 @@ resources:
           dbt_task:
             project_directory: ${workspace.file_path}/dbt/market_data_comparison
             source: WORKSPACE
-            catalog: mdc_dev
+            catalog: "${var.catalog}"
             schema: gold
-            warehouse_id: 423a8bd5e4f893bb
+            warehouse_id: "${var.warehouse_id}"
             commands:
               - dbt build --select gold_market_bars
 

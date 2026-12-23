@@ -1,0 +1,8 @@
+version: 2
+
+sources:
+  - name: market_data
+    database: "{{ target.database }}"
+    schema: silver
+    tables:
+      - name: silver_market_bars
