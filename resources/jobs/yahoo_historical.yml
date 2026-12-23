@@ -1,7 +1,7 @@
 resources:
   jobs:
     mdc_yahoo_historical:
-      name: "[dev] MDC - Yahoo Historical Ingestion"
+      name: "[${var.environment}] MDC - Yahoo Historical Ingestion"
       max_concurrent_runs: 1
 
       tags:
@@ -11,7 +11,7 @@ resources:
 
       parameters:
         - name: catalog
-          default: "mdc_dev"
+          default: "${var.catalog}"
         - name: schema
           default: "bronze"
         - name: volume

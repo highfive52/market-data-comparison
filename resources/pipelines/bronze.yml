@@ -1,16 +1,17 @@
 resources:
   pipelines:
     bronze_ingestion:
-      name: "[dev] MDC - Provider Bronze Ingestion"
+      name: "[${var.environment}] MDC - Provider Bronze Ingestion"
 
-      catalog: mdc_dev
+      catalog: ${var.catalog}
       schema: bronze
+
+      configuration:
+        mdc.catalog: ${var.catalog}
 
       serverless: true
       edition: ADVANCED
       channel: CURRENT
-
-      continuous: false
 
       libraries:
         - file:

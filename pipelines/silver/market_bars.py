@@ -4,8 +4,10 @@
 from pyspark import pipelines as dp
 from pyspark.sql import functions as F
 
-ALPACA_SOURCE = "mdc_dev.bronze.alpaca_historical_bars"
-YAHOO_SOURCE = "mdc_dev.bronze.yahoo_historical_bars"
+CATALOG = spark.conf.get("mdc.catalog")
+
+ALPACA_SOURCE = f"{CATALOG}.bronze.alpaca_historical_bars"
+YAHOO_SOURCE = f"{CATALOG}.bronze.yahoo_historical_bars"
 
 SESSION_TIMEZONE = "America/New_York"
 

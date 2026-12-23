@@ -2,7 +2,7 @@
 resources:
   jobs:
     mdc_alpaca_historical:
-      name: "[dev] MDC - Alpaca Historical Ingestion"
+      name: "[${var.environment}] MDC - Alpaca Historical Ingestion"
       max_concurrent_runs: 1
 
       tags:
@@ -12,7 +12,7 @@ resources:
 
       parameters:
         - name: catalog
-          default: "mdc_dev"
+          default: "${var.catalog}"
         - name: schema
           default: "bronze"
         - name: volume
