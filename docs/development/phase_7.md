@@ -31,6 +31,11 @@ Each catalog contains the `bronze`, `silver`, and `gold` schemas. Raw provider f
 The agreed promotion workflow is:
 
 ```text
+### Branch and promotion workflow
+
+The agreed promotion workflow is:
+
+```text
 feature/*
     |
     | Pull request (CI validation)
@@ -44,8 +49,9 @@ dev
     v
 qa
     |
-    | CI validation on merge
-    | Manual Databricks deployment
+    | Merge triggers CI
+    | Python and dbt validation must pass
+    | Automated Databricks bundle deployment
     v
 mdc_qa
 ```
@@ -54,9 +60,10 @@ mdc_qa
 - Pull requests into dev trigger GitHub Actions CI validation.
 - Changes merged into dev are deployed manually using the development Databricks identity and validated against mdc_dev.
 - A separate promotion pull request moves validated dev changes into qa.
-- Pull requests into qa and pushes to qa trigger CI validation.
-- QA resources are deployed manually using the dedicated mdc-qa-deployer service principal.
-- Automated Databricks deployment through GitHub Actions is planned but not yet implemented.
+- Pull requests into qa trigger CI validation but do not deploy.
+- Merging into qa triggers CI again. After successful Python and dbt validation, GitHub Actions deploys the Databricks Asset Bundle to QA.
+- Automated QA deployment uses the dedicated mdc-qa-deployer service principal through GitHub Environment secrets.
+- Development deployment remains manua
 
 The intended deployment trigger is the `qa` branch, not every feature branch or every change merged into `dev`.
 
@@ -404,9 +411,11 @@ Both dev historical ingestion jobs were then rerun successfully for `2026-12-18`
 
 The files were written to the expected `mdc_dev` raw Volume paths with new ingestion run IDs.
 
-**Development verification is in progress.** The ingestion jobs have passed. The dev Bronze pipeline and subsequent Bronze/Silver/Gold validation sequence have not yet been completed as part of this re-verification.
+Development re-verification is complete. Following the bundle redeployment, both historical ingestion jobs were executed successfully. The dev Bronze and Silver pipelines and Gold dbt transformations were also executed and validated using the development validation notebooks.
 
-## 6. GitHub Actions implementation
+This confirms that the environment-aware changes and QA deployment configuration did not break the existing development workflow.
+
+
 
 GitHub Actions CI has been implemented and successfully executed. Databricks deployment automation remains planned; both dev and QA deployments currently use the manual deployment procedures documented above.
 
@@ -454,6 +463,108 @@ The QA deployment workflow should run only after changes are promoted to the `qa
 
 Credentials must not be stored in repository files, committed configuration, or workflow logs.
 
+## 6. GitHub Actions CI/CD implementation
+
+GitHub Actions implements continuous integration for both environments and automated Databricks deployment to QA.
+
+### CI workflow
+
+The workflow is defined in `.github/workflows/ci.yml`.
+
+It runs on:
+- Pull requests targeting `dev` or `qa`.
+- Pushes to `dev` or `qa`.
+
+The workflow contains three jobs.
+
+**Python quality and tests**
+- Install Python 3.12 and project dependencies using `uv`.
+- Run Ruff lint checks.
+- Verify Ruff formatting.
+- Execute the pytest suite.
+- Build the Python wheel.
+
+**dbt project validation**
+- Install dbt Core 1.12.8 and dbt-databricks 1.13.2.
+- Generate a temporary dbt profile using GitHub Actions repository variables for the Databricks workspace and SQL warehouse.
+- Parse the dbt project against both the `dev` and `qa` targets.
+
+The dbt parsing checks validate project configuration without connecting to Databricks or executing models.
+
+**Deploy to Databricks QA**
+
+The deployment job:
+- Runs only on pushes to the `qa` branch.
+- Depends on successful completion of both Python and dbt validation jobs.
+- Uses the GitHub Actions `qa` deployment environment.
+- Authenticates using the dedicated `mdc-qa-deployer` service principal and Databricks OAuth M2M credentials.
+- Installs the Databricks CLI.
+- Validates the QA Asset Bundle using `databricks bundle validate -t qa`.
+- Deploys the QA bundle using `databricks bundle deploy -t qa`.
+
+Pull requests targeting `qa` do not deploy. Changes merged into `dev` do not deploy automatically.
+
+### Deployment strategy
+
+| Environment | Deployment method | Trigger |
+| --- | --- | --- |
+| dev | Manual Databricks CLI deployment | After changes are merged into `dev` |
+| qa | Automated GitHub Actions deployment | Push to `qa` after successful CI |
+
+The GitHub `qa` environment stores the Databricks service principal credentials as secrets and restricts deployments to the `qa` branch.
+
+### Automated QA deployment verification
+
+The first automated QA deployment was successfully triggered by merging the promotion pull request from `dev` into `qa`.
+
+The GitHub Actions deployment job completed successfully.
+
+Deployment results:
+
+| Operation | Result |
+| --- | --- |
+| QA bundle validation | Successful |
+| Python wheel build and upload | Successful |
+| Bundle files uploaded | 66 |
+| Files deleted | 0 |
+| Resources created | 0 |
+| Resources changed | 0 |
+| Resources deleted | 0 |
+| Resources unchanged | 7 |
+
+The deployment used the expected QA workspace path:
+
+`/Workspace/Users/eric.r.dyke@gmail.com/.bundle/market-data-comparison/qa`
+
+All seven existing resources were unchanged, confirming that the automated deployment successfully reconciled the bundle without unnecessary resource modifications.
+
+The automated deployment updates Databricks resources and workspace files. It does not itself execute provider ingestion jobs, Lakeflow pipelines, or dbt transformations. Those executions and their data validations are verified separately.
+
+### Post-deployment Gold validation
+
+Following the successful automated QA deployment, the QA Gold contract validation was executed again.
+
+| Validation | Result |
+| --- | --- |
+| Total checks | 13 |
+| Passed | 13 |
+| Failed | 0 |
+
+The validation confirmed:
+
+- Silver and Gold tables exist in `mdc_qa`.
+- All required Silver source columns are present.
+- Gold contains exactly the expected contract columns.
+- Operational and SCD2 metadata are excluded from Gold.
+- Current Silver and Gold both contain 12,604 rows.
+- Provider-level row counts match.
+- Gold business keys are non-null and unique.
+- Provider and symbol coverage matches Silver.
+- Every current Silver contract record is represented in Gold.
+- No additional or altered contract records exist.
+
+This provides post-deployment evidence that the QA analytical data product continues to satisfy its contract.
+
 ## 7. Completion criteria
 
 - [x] Environment-aware `dev` and `qa` bundle targets are configured.
@@ -469,22 +580,31 @@ Credentials must not be stored in repository files, committed configuration, or 
 - [x] QA Gold contract validation passes.
 - [x] Dev bundle validates and redeploys successfully after QA changes.
 - [x] Yahoo and Alpaca historical ingestion succeeds after the dev redeployment.
-- [ ] Complete dev Bronze, Silver, and Gold execution and validation after redeployment.
+- [x] Complete dev Bronze, Silver, and Gold execution and validation after redeployment.
 - [x] Implement GitHub Actions CI for pull requests targeting `dev` and `qa`.
 - [x] Implement GitHub Actions CI for pushes to `dev` and `qa`.
 - [x] Validate Python linting, formatting, tests, and wheel builds in CI.
 - [x] Validate dbt project parsing for both `dev` and `qa` targets.
-- [ ] Configure GitHub deployment environments and authentication for Databricks.
-- [ ] Implement automated GitHub Actions deployment to `dev`.
-- [ ] Implement automated GitHub Actions deployment to `qa`.
-- [ ] Verify automated Databricks deployments through GitHub Actions.
+- [x] Configure GitHub deployment environment and authentication for Databricks QA.
+- [x] Implement automated GitHub Actions deployment to `qa`.
+- [x] Verify automated QA bundle validation and deployment through GitHub Actions.
+- [x] Verify QA Gold contract integrity following automated deployment.
+- [ ] Implement automated GitHub Actions deployment to `dev` (deferred; development deployment remains manual).
 
 ## 8. Implementation results and remaining work
 
-The manual QA deployment demonstrates that the same environment-aware bundle can deploy the seven Databricks resources into `mdc_qa`, execute the complete provider-ingestion-to-Gold workflow, and validate the resulting data products.
+Phase 7 establishes a repeatable multi-environment deployment and promotion workflow for the Market Data Comparison platform.
 
-The QA data checks and dbt build/test operations all passed. The development bundle was subsequently redeployed successfully, and both development ingestion jobs produced the expected 6,296 rows.
+The `dev` and `qa` environments use separate Unity Catalog catalogs and environment-aware Databricks Asset Bundle configurations.
 
-GitHub Actions CI is now implemented and successfully validates Python quality, tests, wheel builds, and dbt parsing for both environment targets.
+Both environments have completed end-to-end provider ingestion, Bronze, Silver, and Gold execution and validation.
 
-The remaining work is to finish dev end-to-end re-verification and implement automated Databricks deployment through GitHub Actions. Until deployment automation is complete, dev and QA deployments continue to use the documented manual procedures.
+GitHub Actions CI validates Python quality, tests, wheel builds, and dbt project configuration for both environments on pull requests and pushes.
+
+Automated QA deployment is implemented. Merging validated changes into the `qa` branch triggers CI followed by Databricks Asset Bundle validation and deployment using the dedicated QA service principal.
+
+The first automated QA deployment completed successfully. The bundle uploaded 66 files, and all seven existing Databricks resources remained unchanged. Subsequent Gold validation passed all 13 checks, confirming that the 12,604 current Silver records were represented correctly in Gold.
+
+Development deployment remains manual. Automated development deployment is deferred rather than required for the current promotion strategy.
+
+The remaining work is outside the current Phase 7 scope and can be considered in future implementation phases.
