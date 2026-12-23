@@ -33,27 +33,30 @@ The agreed promotion workflow is:
 ```text
 feature/*
     |
-    | Pull request
+    | Pull request (CI validation)
     v
 dev
     |
+    | Manual Databricks deployment
     | Integration and validation against mdc_dev
     |
-    | Promotion pull request
+    | Promotion pull request (CI validation)
     v
 qa
     |
-    | GitHub Actions deploys the QA bundle
+    | CI validation on merge
+    | Manual Databricks deployment
     v
 mdc_qa
 ```
 
-- Feature work is performed on a dedicated feature branch.
-- Pull requests into `dev` are subject to CI validation.
-- Changes merged into `dev` are deployed and tested against `mdc_dev`.
-- A separate promotion pull request moves the validated `dev` changes into `qa`.
-- A push or merge to `qa` triggers the QA deployment workflow.
-- The QA deployment uses the GitHub Actions `qa` Environment and its protected environment secrets.
+- Feature work is performed on dedicated feature branches.
+- Pull requests into dev trigger GitHub Actions CI validation.
+- Changes merged into dev are deployed manually using the development Databricks identity and validated against mdc_dev.
+- A separate promotion pull request moves validated dev changes into qa.
+- Pull requests into qa and pushes to qa trigger CI validation.
+- QA resources are deployed manually using the dedicated mdc-qa-deployer service principal.
+- Automated Databricks deployment through GitHub Actions is planned but not yet implemented.
 
 The intended deployment trigger is the `qa` branch, not every feature branch or every change merged into `dev`.
 
@@ -405,32 +408,51 @@ The files were written to the expected `mdc_dev` raw Volume paths with new inges
 
 ## 6. GitHub Actions implementation
 
-The manual deployment and validation sequence is the baseline for CI/CD automation. GitHub Actions has not yet been implemented.
+GitHub Actions CI has been implemented and successfully executed. Databricks deployment automation remains planned; both dev and QA deployments currently use the manual deployment procedures documented above.
 
 ### CI workflow
 
-The planned CI workflow will validate pull requests and changes entering the development integration branch. It should:
+The workflow is defined in `.github/workflows/ci.yml`.
 
-- Check out the repository.
-- Install the required Python/tooling using the project's `uv` workflow.
-- Run the existing validation, lint, and test commands.
-- Validate the Databricks Asset Bundle configuration for the relevant target.
-- Build the project wheel where required.
+It runs on:
+- Pull requests targeting `dev` or `qa`.
+- Pushes to `dev` or `qa`.
 
-CI should not deploy QA as a side effect of a feature-branch pull request.
+The workflow contains two independent jobs.
 
-### QA deployment workflow
+**Python quality and tests**
+- Install Python 3.12 and project dependencies using `uv`.
+- Run Ruff lint checks.
+- Verify Ruff formatting.
+- Execute the pytest suite.
+- Build the Python wheel.
 
-The planned CD workflow will run when changes are merged or pushed to `qa`. It should:
+**dbt project validation**
+- Install dbt Core 1.12.8 and dbt-databricks 1.13.2.
+- Generate a temporary dbt profile using GitHub Actions repository variables for the Databricks workspace and SQL warehouse.
+- Parse the dbt project against both the `dev` and `qa` targets.
 
-- Check out the promoted commit.
-- Authenticate to Databricks using the QA service principal's OAuth M2M credentials stored in the GitHub `qa` Environment.
-- Validate and deploy the `qa` Asset Bundle target.
-- Report deployment status in the GitHub Actions run.
+The dbt parsing checks validate project configuration without connecting to Databricks or executing models.
 
-The GitHub `qa` Environment has been created. Environment secrets and the workflow implementation remain to be completed.
+CI does not deploy Databricks resources or modify analytical data. It does not currently perform authenticated Databricks Asset Bundle validation.
 
-The deployment workflow should not put credentials in repository files, workflow logs, or committed configuration.
+### Databricks deployment automation (planned)
+
+Databricks deployment remains a separate concern from CI validation.
+
+The next objective is to implement GitHub Actions deployment workflows that reproduce the manual deployment procedures already validated.
+
+Planned capabilities include:
+
+- Automated dev deployment using a dedicated development deployment identity.
+- Automated QA deployment using the existing `mdc-qa-deployer` service principal.
+- Secure authentication using GitHub Environment configuration and Databricks OAuth or workload identity federation.
+- Databricks Asset Bundle validation, change review, and deployment.
+- Deployment status reporting through GitHub Actions.
+
+The QA deployment workflow should run only after changes are promoted to the `qa` branch. Feature-branch pull requests and changes merged into `dev` must not trigger QA deployment.
+
+Credentials must not be stored in repository files, committed configuration, or workflow logs.
 
 ## 7. Completion criteria
 
@@ -448,10 +470,14 @@ The deployment workflow should not put credentials in repository files, workflow
 - [x] Dev bundle validates and redeploys successfully after QA changes.
 - [x] Yahoo and Alpaca historical ingestion succeeds after the dev redeployment.
 - [ ] Complete dev Bronze, Silver, and Gold execution and validation after redeployment.
-- [ ] Implement GitHub Actions CI for pull requests.
-- [ ] Configure GitHub `qa` Environment secrets for Databricks OAuth M2M.
-- [ ] Implement GitHub Actions CD on promotion to `qa`.
-- [ ] Verify automated QA deployment through GitHub Actions.
+- [x] Implement GitHub Actions CI for pull requests targeting `dev` and `qa`.
+- [x] Implement GitHub Actions CI for pushes to `dev` and `qa`.
+- [x] Validate Python linting, formatting, tests, and wheel builds in CI.
+- [x] Validate dbt project parsing for both `dev` and `qa` targets.
+- [ ] Configure GitHub deployment environments and authentication for Databricks.
+- [ ] Implement automated GitHub Actions deployment to `dev`.
+- [ ] Implement automated GitHub Actions deployment to `qa`.
+- [ ] Verify automated Databricks deployments through GitHub Actions.
 
 ## 8. Implementation results and remaining work
 
@@ -459,4 +485,6 @@ The manual QA deployment demonstrates that the same environment-aware bundle can
 
 The QA data checks and dbt build/test operations all passed. The development bundle was subsequently redeployed successfully, and both development ingestion jobs produced the expected 6,296 rows.
 
-The remaining work is to finish the dev end-to-end re-verification, then implement and test GitHub Actions CI/CD. The automation should reproduce the deployment behavior already proven manually; it should not introduce a second mechanism for managing Databricks resources or analytical tables.
+GitHub Actions CI is now implemented and successfully validates Python quality, tests, wheel builds, and dbt parsing for both environment targets.
+
+The remaining work is to finish dev end-to-end re-verification and implement automated Databricks deployment through GitHub Actions. Until deployment automation is complete, dev and QA deployments continue to use the documented manual procedures.
