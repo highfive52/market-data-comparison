@@ -13,12 +13,14 @@ dependencies = [
     "pandas>=3.1.2",
     "plotly>=7.2.0",
     "pyarrow>=26.0.1",
+    "requests>=2.34.2",
     "yfinance>=1.9.0",
 ]
 
 [project.scripts]
 alpaca-historical = "market_data_comparison.jobs.alpaca_historical:main"
 yahoo-historical = "market_data_comparison.jobs.yahoo_historical:main"
+sec-filings = "market_data_comparison.jobs.sec_filings:main"
 
 [build-system]
 requires = ["uv_build>=0.13.7,<0.14.0"]

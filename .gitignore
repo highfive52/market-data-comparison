@@ -44,3 +44,6 @@ Thumbs.db
 dbt_packages/
 target/
 logs/
+
+# Miscellaneous
+scripts/

@@ -1,0 +1,48 @@
+
+resources:
+  jobs:
+    mdc_sec_filings:
+      name: "[${var.environment}] MDC - SEC Filing Ingestion"
+      max_concurrent_runs: 1
+
+      tags:
+        project: mdc
+        workload: ingestion
+        provider: sec
+
+      parameters:
+        - name: catalog
+          default: "${var.catalog}"
+        - name: schema
+          default: "bronze"
+        - name: volume
+          default: "raw_market_data"
+        - name: symbols
+          default: '["AAPL","MSFT","NVDA","AMD","META","AMZN","GOOGL","TSLA"]'
+        - name: sec_user_agent
+          default: "MarketDataComparison/0.1 contact@example.com"
+
+      tasks:
+        - task_key: ingest_sec_filings
+          python_wheel_task:
+            package_name: market-data-comparison
+            entry_point: sec-filings
+            parameters:
+              - "--catalog"
+              - "{{job.parameters.catalog}}"
+              - "--schema"
+              - "{{job.parameters.schema}}"
+              - "--volume"
+              - "{{job.parameters.volume}}"
+              - "--symbols"
+              - "{{job.parameters.symbols}}"
+              - "--sec-user-agent"
+              - "{{job.parameters.sec_user_agent}}"
+          environment_key: default
+
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "5"
+            dependencies:
+              - ../../dist/*.whl
