@@ -22,20 +22,27 @@ def get_missing_configuration() -> list[str]:
     return [variable for variable in REQUIRED_VARIABLES if not os.getenv(variable)]
 
 
+def get_databricks_credentials() -> dict[str, str]:
+    """Return shared Databricks workspace and service-principal credentials."""
+    return {
+        "host": os.environ["DATABRICKS_HOST"],
+        "client_id": os.environ["DATABRICKS_CLIENT_ID"],
+        "client_secret": os.environ["DATABRICKS_CLIENT_SECRET"],
+    }
+
+
 def get_connection():
     """Create an authenticated Databricks SQL connection."""
-    host = os.environ["DATABRICKS_HOST"]
-    server_hostname = urlparse(host).netloc
+    credentials = get_databricks_credentials()
 
-    client_id = os.environ["DATABRICKS_CLIENT_ID"]
-    client_secret = os.environ["DATABRICKS_CLIENT_SECRET"]
+    server_hostname = urlparse(credentials["host"]).netloc
     http_path = os.environ["DATABRICKS_HTTP_PATH"]
 
     def credential_provider():
         config = Config(
-            host=host,
-            client_id=client_id,
-            client_secret=client_secret,
+            host=credentials["host"],
+            client_id=credentials["client_id"],
+            client_secret=credentials["client_secret"],
             scopes="sql:restricted-query",
         )
         return oauth_service_principal(config)

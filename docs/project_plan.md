@@ -3,8 +3,8 @@
 
 **Project:** `market-data-comparison`
 **Platform:** Databricks Lakehouse
-**Primary Technologies:** Python, Delta Lake, Unity Catalog, Auto Loader, Lakeflow Declarative Pipelines, dbt, Databricks SQL, Streamlit
-**Status:** In Development — Phases 1–3 Complete; Phase 4 Baseline Complete (SCD2 behavioral tests deferred); Phase 5 Complete; Phase 6 Complete
+**Primary Technologies:** Python, Delta Lake, Unity Catalog, Auto Loader, Lakeflow Declarative Pipelines, dbt, Databricks SQL, Streamlit, GitHub Actions
+**Status:** In Development — Phases 1–3 Complete; Phase 4 Baseline Complete (SCD2 behavioral tests deferred); Phases 5–6 Complete; Phase 7 Partially Complete (CI/CD implemented; workload orchestration pending)
 
 ---
 
@@ -21,11 +21,11 @@ The project implements a Medallion Architecture consisting of Bronze, Silver, an
 
 The architecture supports repeatable data ingestion, historical storage, standardized data transformations, and analytical comparisons between providers.
 
-The preferred presentation layer is a locally developed Streamlit application that reads the authoritative Gold data from Databricks. Before building the interface, Phase 6 will validate secure access from the local WSL2 development environment to Databricks tables. If that access pattern is not practical, Databricks SQL dashboards remain the fallback.
+The presentation layer is a locally developed Streamlit application that reads authoritative Gold data from Databricks through an authenticated Databricks SQL connection. Databricks remains responsible for data storage, ingestion, transformations, analytical products, and SQL execution. Streamlit provides the presentation and interactive analysis layer.
 
-The project demonstrates a practical implementation of a modern Databricks lakehouse, incorporating Python-based ingestion, Unity Catalog, Delta Lake, data engineering pipelines, analytical modeling, testing, and dashboard development.
+Development takes place locally using WSL2, Git, and `uv`. Databricks owns cloud data execution and analytical data products. The Streamlit application runs locally during development and connects to Databricks using service-principal OAuth authentication.
 
-Development takes place locally using WSL2, Git, and `uv`. Databricks owns data storage, ingestion, transformations, dbt execution, and SQL query execution. The Streamlit interface is intended to run locally during development and connect to Databricks through an authenticated access path, which will be tested in Phase 6.
+The project demonstrates a practical implementation of a modern Databricks lakehouse, incorporating Python-based ingestion, Unity Catalog, Delta Lake, data engineering pipelines, analytical modeling, testing, dashboard development, multi-environment deployment, and CI/CD.
 
 ## 1.2 Project Goals
 
@@ -52,17 +52,20 @@ The primary goals are:
    - Identify missing, unmatched, and potentially anomalous observations.
 
 4. **Analytics and Visualization**
-   - Develop a Streamlit application, subject to successful local-to-Databricks data-access validation.
+   - Provide a Streamlit application for interactive market-data exploration and provider comparison.
    - Display price and volume information for the configured symbols.
    - Compare price and volume differences between Alpaca and Yahoo Finance.
-   - Provide useful market-data and provider-comparison views; defer a dedicated data-quality view unless it becomes a justified requirement.
+   - Provide individual-symbol and cross-symbol analytical views.
+   - Surface data availability and comparison context to support interpretation of provider differences.
 
 5. **Engineering and Deployment**
    - Implement source-controlled project development.
    - Use Databricks Asset Bundles for deployment and resource management.
-   - Use Databricks Jobs and Lakeflow for workload orchestration.
-   - Execute ingestion, transformations, dbt, and SQL queries in Databricks; validate the local Streamlit interface against those cloud-hosted data products.
-   - Document the architecture and implementation.
+   - Use GitHub Actions for automated code quality checks, testing, packaging, dbt validation, and QA deployment.
+   - Use Databricks Jobs and Lakeflow for workload execution and orchestration.
+   - Execute ingestion, transformations, dbt, and SQL queries in Databricks.
+   - Maintain separate development and QA deployment environments.
+   - Document the architecture, implementation, deployment, and operational procedures.
 
 ## 1.3 High-Level Milestones
 
@@ -71,10 +74,10 @@ The primary goals are:
 | M1 – Project Foundation | Repository, local development environment, Databricks configuration | Complete |
 | M2 – Data Connectors | Alpaca and Yahoo Finance connectors and historical landing workflows | Complete |
 | M3 – Bronze Layer | Provider-specific Bronze Delta tables | Complete |
-| M4 – Silver Layer | Unified standardized, quality-checked, SCD2 market data | Baseline complete; behavioral tests pending |
+| M4 – Silver Layer | Unified standardized, quality-checked, SCD2 market data | Baseline complete; behavioral tests deferred |
 | M5 – Gold Layer | Consumer-facing current market-bar table built with dbt | Complete |
-| M6 – Market Data Comparison Dashboard | Streamlit application consuming Databricks Gold data, with market exploration and cross-provider analysis | Complete |
-| M7 – Orchestration and Operationalization | Automated workloads, scheduling, testing, and operational documentation | Not Started |
+| M6 – Market Data Comparison Dashboard | Streamlit application consuming Databricks Gold data | Complete |
+| M7 – Orchestration and Operationalization | CI/CD, workload orchestration, scheduling, and operational documentation | Partially complete |
 
 ---
 
@@ -129,7 +132,7 @@ Users must be able to visualize:
 - Stock price movement.
 - Trading volume.
 - Differences between providers.
-- Data availability and quality.
+- Data availability and comparison context.
 
 ### BR-06: Data Quality and Reliability
 
@@ -154,7 +157,7 @@ The initial classification distinguishes:
 - After-hours.
 - Outside defined sessions.
 
-Provider-specific session coverage must be preserved in raw landing and Bronze. Session classification and comparison-specific filtering occur downstream in Silver and Gold.
+Provider-specific session coverage must be preserved in raw landing and Bronze. Session classification and comparison-specific filtering occur downstream in Silver and Gold or in analytical queries.
 
 Provider observations must not be discarded during extraction or raw landing merely to force equivalent row counts.
 
@@ -166,12 +169,15 @@ Local development uses:
 
 - Python 3.12.
 - `uv` for Python dependency and project management.
-- Git for source control.
+- Git and GitHub for source control.
 - Make for common development commands.
 - Ruff for linting and formatting.
 - pytest for automated testing.
+- GitHub Actions for continuous integration and deployment workflows.
 
-The local environment is used for source code development, dependency management, code quality checks, packaging, deployment preparation, and local Streamlit development. Databricks is the execution environment for ingestion, data processing, dbt builds, and SQL queries against authoritative data. Local-to-Databricks access will be validated before the dashboard architecture is finalized.
+The local environment is used for source code development, dependency management, code quality checks, packaging, deployment preparation, Git operations, and local Streamlit development.
+
+Databricks is the execution environment for ingestion, data processing, dbt builds, and SQL queries against authoritative data.
 
 ### TR-02: Data Providers
 
@@ -211,13 +217,13 @@ The solution uses:
 
 The project uses separate Unity Catalog catalogs for each deployment environment.
 
-| Environment | Catalog |
-|---|---|
-| Development | `mdc_dev` |
-| QA | `mdc_qa` |
-| Production | `mdc_prod` |
+| Environment | Catalog | Status |
+|---|---|---|
+| Development | `mdc_dev` | Implemented |
+| QA | `mdc_qa` | Provisioned and deployed |
+| Production | `mdc_prod` | Reserved for future use |
 
-Each catalog contains three schemas:
+Each environment uses three schemas:
 
 | Schema | Responsibility |
 |---|---|
@@ -225,7 +231,19 @@ Each catalog contains three schemas:
 | `silver` | Unified standardized and validated provider observations |
 | `gold` | Consumer-facing analytical products |
 
-The development catalog and schemas have been created. QA and production catalog provisioning will occur when those environments are introduced.
+The development and QA catalogs, schemas, and required deployment resources have been provisioned.
+
+Production remains a planned environment and is not part of the current deployment workflow.
+
+Environment-specific configuration is managed through Databricks Asset Bundles.
+
+The current deployment approach is:
+
+- **Development:** Manual Databricks Asset Bundle validation and deployment using the developer's Databricks identity.
+- **QA:** Automated deployment through GitHub Actions after a successful promotion to the `qa` branch.
+- **Production:** Reserved for a future promotion and deployment workflow.
+
+QA deployment uses a dedicated service principal with permissions scoped to the QA environment. The QA deployment identity is separate from the developer's Databricks identity and is not granted development-catalog access.
 
 ### TR-05: Data Architecture
 
@@ -243,7 +261,7 @@ Responsibilities:
 - Support repeatable ingestion and reprocessing.
 - Provide the source files for Bronze ingestion.
 
-Current landing location:
+Current development landing location:
 
 ```text
 /Volumes/mdc_dev/bronze/raw_market_data/
@@ -271,7 +289,7 @@ Auto Loader file-processing idempotency does not replace business-level duplicat
 
 **Silver – Unified Standardized Market Data**
 
-Primary table:
+Primary development table:
 
 `mdc_dev.silver.silver_market_bars`
 
@@ -322,7 +340,7 @@ This is currently a clock-time classification, not a full exchange calendar. Hol
 
 **Gold – Consumer-Facing Analytical Data**
 
-Implemented primary table:
+Implemented primary development table:
 
 `mdc_dev.gold.gold_market_bars`
 
@@ -336,7 +354,7 @@ Responsibilities:
 - Expose a consumer-facing market-bar contract.
 - Retain provider identity, symbol, interval, UTC timestamp, trading context, OHLCV, and meaningful provider-specific market attributes.
 - Exclude SCD2 implementation fields, ingestion lineage, processing metadata, source-file metadata, and internal quality-processing fields.
-- Provide a stable analytical source for Databricks SQL dashboards.
+- Provide a stable analytical source for Databricks SQL and the Streamlit application.
 
 The Gold business key is:
 
@@ -346,7 +364,7 @@ The initial Gold implementation is a direct Silver-to-Gold transformation. No pe
 
 dbt develops and tests the transformation locally, while Databricks executes the dbt project and owns the resulting Gold table.
 
-Cross-provider comparison calculations are initially implemented as Databricks SQL dashboard datasets. A separate dbt comparison model may be introduced later if those calculations become a reusable analytical product.
+Cross-provider comparison calculations are initially implemented as Databricks SQL query logic consumed by the dashboard. A separate dbt comparison model may be introduced later if those calculations become a reusable analytical product.
 
 Gold does not filter current records using `is_valid` in the initial implementation.
 
@@ -387,28 +405,30 @@ Auto Loader file metadata is used where appropriate rather than manually reconst
 
 ### TR-07: Data Comparison Calculations
 
-Yahoo Finance will serve as the percentage-difference baseline for the initial provider comparison dashboard.
+Yahoo Finance serves as the percentage-difference baseline for the initial provider comparison dashboard.
 
-Percentage differences will be calculated as:
+Percentage differences are calculated as:
 
 `((Alpaca Value - Yahoo Value) / Yahoo Value) * 100`
 
-Calculations will initially include:
+Calculations initially include:
 
 - Close price percentage difference.
 - Trading volume percentage difference.
 
-Provider observations will be aligned using:
+Provider observations are aligned using:
 
 `symbol + bar_interval + bar_timestamp_utc`
 
-Only matching timestamps will be included in matched-observation percentage calculations.
+Only matching timestamps are included in matched-observation percentage calculations.
 
-When the Yahoo baseline is zero or null, the percentage difference will be null.
+When the Yahoo baseline is zero or null, the percentage difference is null.
 
-The dashboard must distinguish matched observations from observations available in only one provider. Unmatched observations must not be silently converted to zero or treated as valid percentage comparisons.
+The dashboard distinguishes matched observations from observations available in only one provider. Unmatched observations are not silently converted to zero or treated as valid percentage comparisons.
 
-Comparisons must account for trading-session classification. Differences in provider coverage are expected and should be visible rather than treated automatically as ingestion failures.
+Comparisons account for trading-session classification. Differences in provider coverage are expected and should be visible rather than treated automatically as ingestion failures.
+
+The dashboard also compares provider bar-to-bar returns and displays return spreads in percentage points.
 
 ### TR-08: Dashboard Requirements
 
@@ -418,11 +438,13 @@ The application connects to Databricks SQL using service-principal OAuth authent
 
 Databricks remains responsible for ingestion, transformation, storage, and analytical data products. Streamlit provides the presentation and interactive analysis layer.
 
+The implementation includes four views.
+
 **Dashboard 1 – Connection Status**
 
 Purpose: Validate application connectivity and provide visibility into the available Gold data.
 
-Requirements:
+Implemented capabilities:
 
 - Validate Databricks configuration.
 - Establish authenticated SQL connectivity.
@@ -433,7 +455,7 @@ Requirements:
 
 Purpose: Explore historical market prices and trading volume.
 
-Requirements:
+Implemented capabilities:
 
 - Symbol selection.
 - Provider selection.
@@ -445,7 +467,7 @@ Requirements:
 
 Purpose: Evaluate differences between Yahoo Finance and Alpaca observations for an individual symbol.
 
-Requirements:
+Implemented capabilities:
 
 - Symbol, interval, and trading-session filtering.
 - Match observations using symbol and canonical UTC bar timestamp.
@@ -460,7 +482,7 @@ Requirements:
 
 Purpose: Identify provider discrepancy patterns across multiple symbols.
 
-Requirements:
+Implemented capabilities:
 
 - Multi-symbol selection.
 - Interval and trading-session filtering.
@@ -474,7 +496,7 @@ Requirements:
 
 **Data access and ownership**
 
-- Read from `mdc_dev.gold.gold_market_bars`.
+- Read from the environment-specific Gold table, such as `mdc_dev.gold.gold_market_bars`.
 - Use Databricks SQL for query execution.
 - Use service-principal OAuth for application authentication.
 - Keep application configuration and credentials outside source control.
@@ -512,20 +534,29 @@ Requirements:
           UNIFIED SILVER SCD2 TABLE
                     |
                     v
-          dbt / GOLD MARKET BARS
+              dbt / GOLD
                     |
                     v
           DATABRICKS SQL WAREHOUSE
                     |
-          AUTHENTICATED DATA ACCESS
+             SERVICE PRINCIPAL
+                OAuth Access
                     |
                     v
           LOCAL STREAMLIT APPLICATION
              /                 \
      Market Data Explorer   Provider Comparison
+                                  |
+                                  v
+                          Cross-Symbol Analysis
 ```
 
-The two ingestion processes operate independently and converge in the unified Silver layer. Databricks remains the system of record and executes data processing and SQL queries. The Streamlit application is intended to run locally during development and consume Gold data through an authenticated connection. Phase 6 will validate this access pattern before committing to the dashboard implementation. Delta Sharing will be evaluated only if direct Databricks SQL access does not satisfy a demonstrated requirement.
+The two ingestion processes operate independently and converge in the unified Silver layer.
+
+Databricks remains the system of record and executes data processing and SQL queries. The Streamlit application runs locally during development and consumes Gold data through an authenticated Databricks SQL connection.
+
+Environment promotion and deployment are managed through Databricks Asset Bundles and GitHub Actions. CI validates code and configuration, while the QA deployment workflow deploys the bundle after a successful promotion to the `qa` branch.
+
 ---
 
 # 3. EXECUTION
@@ -534,7 +565,7 @@ The two ingestion processes operate independently and converge in the unified Si
 
 Implementation proceeds incrementally, with each data-platform phase deployed and validated in the Databricks development environment before moving to the next.
 
-Local development produces source-controlled code and deployment artifacts. Databricks executes the ingestion, transformation, dbt, and SQL workloads. Local Streamlit development and its authenticated connection to Databricks will be validated during Phase 6.
+Local development produces source-controlled code and deployment artifacts. Databricks executes ingestion, transformation, dbt, and SQL workloads. The local Streamlit application consumes Databricks-hosted Gold data.
 
 ### Phase 1 – Project Foundation
 
@@ -627,7 +658,7 @@ Tasks:
 
 Deliverable: Unified Silver Delta table with standardized provider observations, trading-session classification, data quality attributes, lineage, and SCD2 history.
 
-**Status: Baseline Complete; SCD2 Behavioral Tests Pending**
+**Status: Baseline Complete; SCD2 Behavioral Tests Deferred**
 
 Implemented target:
 
@@ -663,7 +694,7 @@ Additional validation confirmed:
 
 The initial load contains 6,296 current versions and zero historical versions.
 
-Before fully closing Phase 4, controlled tests must verify that exact duplicate observations do not create new versions and that changed market attributes create new SCD2 versions while preserving the previous values.
+Controlled tests for exact-repeat and changed-observation behavior remain deferred. The initial validation establishes the table contract and baseline state but does not establish the complete SCD2 change-handling behavior.
 
 ### Phase 5 – Gold Analytics with dbt
 
@@ -732,7 +763,39 @@ Time-of-day discrepancy analysis and explicit consecutive-bar validation are def
 
 ### Phase 7 – Orchestration and Operationalization
 
-Implement repeatable orchestration and operational workflows.
+Implement repeatable deployment, workload orchestration, and operational workflows.
+
+The phase is divided into two related workstreams:
+
+**Workstream A – CI/CD and Environment Promotion**
+
+Tasks:
+
+- Establish GitHub Actions CI workflows.
+- Run Python linting, formatting, and automated tests.
+- Build the Python wheel.
+- Validate dbt project configuration for supported environments.
+- Configure environment-aware Databricks Asset Bundles.
+- Configure separate development and QA catalogs.
+- Establish a QA-specific service principal and authentication.
+- Configure GitHub Environment secrets and variables.
+- Automate QA bundle deployment following promotion to the `qa` branch.
+- Validate the automated deployment and deployed resources.
+
+**Status: Implemented**
+
+The current workflow provides:
+
+- Automated Python quality checks and tests.
+- Python wheel packaging.
+- dbt parsing for development and QA targets.
+- Databricks Asset Bundle validation and deployment to QA.
+- GitHub Environment-based QA authentication.
+- QA deployment restricted to successful pushes to the `qa` branch after required CI jobs pass.
+
+Development deployment remains manual. This is an intentional current scope decision rather than an unfinished deployment requirement.
+
+**Workstream B – Databricks Workload Orchestration and Operations**
 
 Tasks:
 
@@ -744,10 +807,13 @@ Tasks:
 - Configure repeatable Databricks-based test execution.
 - Validate ingestion recovery and reprocessing.
 - Document deployment and execution procedures.
+- Establish an operational runbook.
 
-Deliverable: Operational development environment and documented runbook.
+**Status: Pending**
 
-**Status: Not Started**
+Deliverable: An operational development environment with documented workload execution, recovery, and monitoring procedures.
+
+Overall Phase 7 status: **Partially Complete.** CI/CD and QA deployment automation are implemented; workload orchestration and operationalization remain outstanding.
 
 ## 3.2 Implementation Data Flows
 
@@ -826,15 +892,58 @@ Streamlit Application
 
 Streamlit retrieves and visualizes analytical data. Data transformations and persistent analytical products remain managed by Databricks.
 
-A dedicated data-quality dashboard is deferred from the initial scope. Data-quality indicators may be added to the two primary views when they directly support interpretation of the market data.
+The current CI/CD promotion flow is:
 
-Continuous streaming ingestion may be introduced as a future enhancement after the batch implementation is validated.
+```text
+Feature Branch
+      |
+      v
+Pull Request to dev
+      |
+      v
+GitHub Actions CI
+      |
+      v
+Merge to dev
+      |
+      v
+Manual Databricks Development Deployment
+      |
+      v
+Development Validation
+      |
+      v
+Promotion Pull Request: dev -> qa
+      |
+      v
+GitHub Actions CI
+      |
+      v
+Merge to qa
+      |
+      v
+Automated Databricks QA Bundle Deployment
+      |
+      v
+QA Validation
+```
+
+The workflow separates code validation from environment deployment.
+
+CI runs on pull requests and pushes to the configured development and QA branches. The QA deployment job runs only on a push to the `qa` branch and only after the Python and dbt CI jobs succeed.
+
+Development deployment remains manual. QA deployment is automated through a dedicated GitHub Environment and QA service principal.
+
+Continuous streaming ingestion may be introduced as a future enhancement after the batch implementation and operational workflows are validated.
+
+A dedicated data-quality dashboard remains outside the initial dashboard scope. Data-quality indicators may be added to the primary views when they directly support interpretation of market data.
 
 ## 3.3 Selected Tools and Technologies
 
 | Area | Selected Technology |
 |---|---|
 | Source control | Git / GitHub |
+| CI/CD | GitHub Actions |
 | Local development | WSL2 / Ubuntu |
 | Python environment | uv |
 | Python version | 3.12 |
@@ -851,16 +960,21 @@ Continuous streaming ingestion may be introduced as a future enhancement after t
 | Orchestration | Databricks Jobs |
 | Analytical modeling | dbt-databricks |
 | Query engine | Databricks SQL |
-| Dashboard | Streamlit (preferred; subject to Phase 6 access validation) |
+| Dashboard | Streamlit |
 | Deployment | Databricks Asset Bundles |
+| Authentication | Databricks OAuth, including QA OAuth M2M |
 | Test execution | Local pytest/Ruff for development; Databricks Jobs and notebooks for cloud validation |
 
 ## 3.4 Repository Structure
 
-The repository is organized around provider connectors, ingestion Jobs, Lakeflow pipelines, validation notebooks, and deployment resources.
+The repository is organized around provider connectors, ingestion Jobs, Lakeflow pipelines, dbt models, validation notebooks, deployment resources, CI workflows, and the Streamlit application.
 
 ```text
 market-data-comparison/
+├── .github/
+│   └── workflows/
+│       └── ci.yml
+│
 ├── dbt/
 │   └── market_data_comparison/
 │       ├── models/
@@ -913,7 +1027,8 @@ market-data-comparison/
 │   │   ├── phase_2.md
 │   │   ├── phase_3.md
 │   │   ├── phase_4.md
-│   │   └── phase_5.md
+│   │   ├── phase_5.md
+│   │   └── phase_7.md
 │   ├── architecture.md
 │   └── project_plan.md
 │
@@ -924,15 +1039,17 @@ market-data-comparison/
 └── README.md
 ```
 
-The repository will expand as dashboard components and additional Databricks resources are implemented. The Streamlit application directory and its dependency/configuration files will be added during Phase 6 after the data-access feasibility test.
+The repository may also contain a Streamlit application directory and its own dependency/configuration files, reflecting the implemented application.
 
-The `tests/` directory contains test source code. Automated application test execution is intended to use Databricks compute rather than the local development environment.
+The `tests/` directory contains test source code. Local pytest and Ruff checks are part of CI. Databricks Jobs and notebooks provide cloud data-platform validation.
+
+The repository structure is illustrative; actual implementation files remain the source of truth for the current layout.
 
 ## 3.5 Development and Execution Environment
 
 Development takes place locally using WSL2 and Ubuntu, with Python dependencies managed by `uv`.
 
-Git serves as the source of truth.
+Git and GitHub serve as the source-control and collaboration foundation.
 
 The local environment is used for:
 
@@ -940,10 +1057,21 @@ The local environment is used for:
 - Managing dependencies.
 - Maintaining project configuration.
 - Running Ruff linting and formatting.
+- Running pytest.
 - Building Python wheels.
 - Managing Git branches and commits.
 - Validating Databricks Asset Bundle configuration.
-- Deploying application code and resources.
+- Developing and running the Streamlit application.
+- Developing and validating dbt project code.
+
+GitHub Actions provides automated CI for:
+
+- Python quality checks.
+- Python tests.
+- Wheel packaging.
+- dbt project parsing for development and QA targets.
+
+GitHub Actions also deploys the QA Databricks Asset Bundle after a successful promotion to the `qa` branch.
 
 Databricks is the execution environment for:
 
@@ -954,7 +1082,7 @@ Databricks is the execution environment for:
 - Databricks SQL query execution.
 - Data-platform integration and validation workloads.
 
-The Streamlit application is intended to run locally during development and query Databricks through an authenticated SQL connection. This is a design target, not yet a validated capability; Phase 6 begins by testing the access path, identity permissions, credential handling, and query behavior. Databricks SQL dashboards remain the fallback if local access is not viable.
+The Streamlit application runs locally during development and queries Databricks through an authenticated SQL connection. Application credentials and configuration are maintained outside source control.
 
 ---
 
@@ -962,13 +1090,15 @@ The Streamlit application is intended to run locally during development and quer
 
 Testing is performed at three levels: unit, integration, and user acceptance.
 
-Local pytest and Ruff checks provide rapid development feedback. Databricks Jobs and notebooks validate cloud ingestion, transformation, dbt execution, and data contracts. If Streamlit is used, local UI and connection tests will run from the WSL2 development environment against Databricks-hosted data.
+Local pytest and Ruff checks provide rapid development feedback. GitHub Actions automates applicable code-level checks. Databricks Jobs and notebooks validate cloud ingestion, transformation, dbt execution, and data contracts.
+
+The Streamlit application is tested from the local WSL2 development environment against Databricks-hosted data.
 
 ## 4.1 Unit Testing
 
 Unit testing validates individual Python components and transformation logic.
 
-Test code is developed locally and maintained in Git. The configured cloud testing workflow will execute application tests in Databricks.
+Test code is developed locally and maintained in Git. Local pytest execution is part of the CI workflow.
 
 ### Connector Tests
 
@@ -1040,26 +1170,39 @@ Integration testing validates the interaction between components and the Databri
 
 ### Gold Integration
 
-- Verify provider alignment.
-- Confirm matched and unmatched observations.
-- Validate percentage calculations.
-- Confirm expected Gold record counts.
+- Verify current-record filtering.
+- Confirm the Gold consumer-facing schema.
+- Validate provider and symbol coverage.
 - Execute dbt model and data quality tests.
+- Confirm current Silver-to-Gold record parity.
+- Validate matched and unmatched provider observations in comparison queries.
+- Validate percentage and return-spread calculations.
 
 ### Dashboard Integration
 
 - Verify authenticated connectivity from the local WSL2 environment to the Databricks SQL warehouse.
-- Verify Unity Catalog read permissions for `mdc_dev.gold.gold_market_bars`.
+- Verify Unity Catalog read permissions for the environment-specific Gold table.
 - Compare results returned locally with the same query executed in Databricks.
 - Validate parameterized filters and query behavior.
 - Confirm the application does not require a separately maintained local copy of Gold data.
-- Validate both Streamlit views, or the Databricks SQL dashboard fallback if selected.
+- Validate all four Streamlit views.
+
+### CI/CD and Environment Integration
+
+- Verify GitHub Actions executes Python checks and tests.
+- Verify the Python wheel builds successfully.
+- Verify dbt parsing for development and QA targets.
+- Verify Databricks Asset Bundle validation for QA.
+- Verify QA OAuth M2M authentication using the dedicated service principal.
+- Verify QA deployment occurs only on pushes to the `qa` branch after required CI jobs pass.
+- Verify deployment does not execute ingestion, pipeline, or dbt workloads as a side effect.
+- Validate deployed QA resources and data products separately.
 
 Data-platform integration tests execute in Databricks using deployed resources and appropriate compute. Local Streamlit connectivity and UI integration tests execute from WSL2 against the Databricks SQL warehouse.
 
 ## 4.3 User Acceptance Testing (UAT)
 
-UAT validates the Databricks data platform and the selected dashboard experience. Data processing and SQL queries execute in Databricks. If the preferred architecture is viable, the Streamlit interface is exercised from the local development environment against Databricks-hosted Gold data.
+UAT validates the Databricks data platform and the implemented dashboard experience. Data processing and SQL queries execute in Databricks. The Streamlit interface is exercised from the local development environment against Databricks-hosted Gold data.
 
 ### UAT-01: Market Data Collection
 
@@ -1124,18 +1267,21 @@ Acceptance criteria:
 
 Databricks is the authoritative environment for cloud data-platform validation. Local checks remain appropriate for Python unit tests, code quality, and Streamlit UI/connectivity tests.
 
-The testing workflow will:
+The testing workflow:
 
-1. Maintain test source code in the Git repository.
-2. Run local pytest and Ruff checks during development.
-3. Deploy data-platform code and required dependencies to Databricks.
-4. Execute pipeline, dbt, and data-contract validation using Databricks compute.
-5. Execute local Streamlit connectivity and UI checks against Databricks when that architecture is validated.
-6. Capture execution status, test results, and logs in the appropriate environment.
-7. Investigate failures through local code changes and rerun the affected tests.
-8. Retain test execution evidence for milestone validation.
+1. Maintains test source code in the Git repository.
+2. Runs local pytest and Ruff checks during development.
+3. Executes automated Python checks and tests through GitHub Actions.
+4. Builds the Python wheel through CI.
+5. Validates dbt project configuration for supported deployment targets.
+6. Deploys data-platform code and required dependencies to Databricks.
+7. Executes pipeline, dbt, and data-contract validation using Databricks compute.
+8. Executes local Streamlit connectivity and UI checks against Databricks.
+9. Captures execution status, test results, and logs in the appropriate environment.
+10. Investigates failures through local code changes and reruns affected tests.
+11. Retains test execution evidence for milestone validation.
 
-The implementation should use dedicated test jobs or tasks where they provide value and can be integrated into the broader orchestration workflow.
+Dedicated test jobs or tasks should be introduced where they provide value and can be integrated into the broader orchestration workflow.
 
 ## 4.5 Final Testing Sign-Off
 
@@ -1146,11 +1292,13 @@ The project will be considered complete when:
 3. One-minute stock bars are persistently stored and queryable.
 4. SCD2 exact-repeat and correction behavior is validated.
 5. Provider-comparison calculations are validated against matched Gold observations.
-6. The Provider Market Data Explorer and Provider Comparison views are functional in Streamlit, or in the documented Databricks SQL dashboard fallback.
-7. Local-to-Databricks access is authenticated, permissioned, and documented if Streamlit is used.
+6. All four Streamlit views are functional.
+7. Local-to-Databricks access is authenticated, permissioned, and documented.
 8. Unit and integration tests pass in the applicable execution environments.
 9. User acceptance criteria are satisfied.
 10. Deployment and operational documentation are complete.
+11. Workload orchestration, scheduling, and operational recovery procedures are validated.
+12. Environment promotion and deployment procedures are documented and repeatable.
 
 ---
 
@@ -1166,13 +1314,16 @@ The following foundation has been established:
 - Python project managed by `uv`.
 - Python 3.12 configuration.
 - Ruff linting and formatting.
+- pytest configuration.
 - Makefile development commands.
 - Databricks CLI profile configuration.
 - Databricks Asset Bundle configuration.
 - Development catalog `mdc_dev`.
-- Bronze, Silver, and Gold schemas.
+- Development Bronze, Silver, and Gold schemas.
 - Managed Volume `mdc_dev.bronze.raw_market_data`.
 - Databricks secrets infrastructure.
+- Separate QA catalog and deployment environment.
+- GitHub repository and branch-based development workflow.
 
 ## 5.2 Phase 2 — Python Data Connectors and Historical Landing
 
@@ -1370,7 +1521,7 @@ The validation confirmed:
 
 ## 5.4 Phase 4 — Silver Transformations
 
-**Status: Baseline Complete; SCD2 Behavioral Tests Pending**
+**Status: Baseline Complete; SCD2 Behavioral Tests Deferred**
 
 The Silver implementation combines both provider-specific Bronze sources into a unified standardized market-data table.
 
@@ -1386,7 +1537,7 @@ The Silver pipeline:
 
 - Reads Alpaca and Yahoo Bronze tables.
 - Projects provider-specific fields into a common schema.
-- Retains meaningful provider-specific market attributes.
+- Retains meaningful provider-specific attributes.
 - Normalizes timestamps to UTC.
 - Derives New York local timestamps and trading dates.
 - Classifies observations by trading session.
@@ -1486,7 +1637,7 @@ The validation also confirmed:
 
 The baseline validation confirms the initial load and table contract. It does not yet prove the full SCD2 change-handling behavior.
 
-Controlled tests remain:
+Controlled tests remain deferred:
 
 1. Re-ingest an exact duplicate observation and verify that no new SCD2 version is created.
 2. Re-ingest an observation with the same business key and a changed tracked market attribute.
@@ -1578,7 +1729,7 @@ The model is a direct Silver-to-Gold transformation. No persisted staging passth
 - dbt Core: 1.12.8.
 - dbt Databricks adapter: 1.13.2.
 
-The dbt CLI environment is isolated from the root application dependencies to avoid the incompatible Databricks SDK constraints between the application and dbt adapter environments. The Databricks Job uses a serverless dbt environment and executes the build against catalog `mdc_dev`, schema `gold`, and the configured SQL warehouse.
+The dbt CLI environment is isolated from the root application dependencies to avoid incompatible Databricks SDK constraints between the application and dbt adapter environments. The Databricks Job uses a serverless dbt environment and executes the build against catalog `mdc_dev`, schema `gold`, and the configured SQL warehouse.
 
 ### Databricks dbt build results
 
@@ -1639,17 +1790,272 @@ The final two notebook checks compare the record sets in both directions. They c
 - [x] Current Silver-to-Gold row parity confirmed: 6,296 records.
 - [x] Bidirectional record-level parity confirmed.
 
-**Phase 5 result: Complete.** The Gold table is ready to serve as the stable analytical source for Phase 6 dashboard development.
+**Phase 5 result: Complete.** The Gold table is the stable analytical source for the dashboard application.
 
-## 5.6 Subsequent Phases
+## 5.6 Phase 6 — Market Data Comparison Dashboard
 
-| Phase | Description | Status |
+**Status: Complete**
+
+Phase 6 implemented a locally developed Streamlit application that securely consumes the authoritative Gold market-bar table from Databricks.
+
+### Data access and authentication
+
+The application connects to Databricks SQL using service-principal OAuth authentication.
+
+The implementation validates:
+
+- Databricks host and warehouse configuration.
+- Authenticated SQL connectivity.
+- Required Unity Catalog permissions.
+- Availability of the Gold table.
+- Retrieval of provider, symbol, and market-bar data.
+
+The application does not maintain an independent local copy of Gold data. Databricks remains the system of record.
+
+### Implemented views
+
+**Connection Status**
+
+Provides connection and data-availability information.
+
+**Market Data Explorer**
+
+Provides symbol and provider filtering, separate provider candlestick charts, and volume visualization.
+
+**Provider Comparison**
+
+Matches provider observations and presents price differences, bar-to-bar returns, return spreads, and matched/unmatched observations.
+
+**Cross-Symbol Analysis**
+
+Supports multi-symbol analysis of provider disagreement, return correlation, return-spread distributions, and timestamp-level differences.
+
+### Phase 6 result
+
+The local Streamlit application successfully connects to `mdc_dev.gold.gold_market_bars` using service-principal OAuth.
+
+All four views are implemented. Databricks SQL performs query execution, while Streamlit provides the interactive presentation layer.
+
+Time-of-day discrepancy analysis and explicit consecutive-bar validation remain potential enhancements rather than blockers to Phase 6 completion.
+
+## 5.7 Phase 7 — CI/CD and Operationalization
+
+**Status: CI/CD Implemented; Workload Orchestration Pending**
+
+Phase 7 has delivered environment-aware deployment and automated QA deployment through GitHub Actions. Broader workload orchestration and operationalization remain outstanding.
+
+### Environment configuration
+
+The project uses separate Unity Catalog catalogs:
+
+- `mdc_dev`
+- `mdc_qa`
+
+The production catalog `mdc_prod` is reserved for future use.
+
+Databricks Asset Bundles provide environment-specific configuration for catalog, target, workspace deployment path, and related resources.
+
+Development deployment remains manual using the developer's Databricks identity.
+
+QA deployment uses a dedicated service principal with QA-scoped permissions.
+
+### Continuous integration
+
+The GitHub Actions workflow is maintained at:
+
+`.github/workflows/ci.yml`
+
+The workflow runs for pull requests and pushes to the configured `dev` and `qa` branches.
+
+The Python CI job:
+
+- Sets up Python 3.12 and `uv`.
+- Installs locked project dependencies.
+- Runs Ruff linting.
+- Checks formatting.
+- Runs pytest.
+- Builds the Python wheel.
+
+The dbt CI job:
+
+- Installs dbt Core and the Databricks adapter.
+- Creates a temporary dbt profile using GitHub configuration.
+- Parses the dbt project for the development target.
+- Parses the dbt project for the QA target.
+
+The dbt CI job validates project configuration. It does not execute dbt models against Databricks.
+
+### Continuous deployment to QA
+
+The QA deployment job:
+
+- Runs only for pushes to the `qa` branch.
+- Waits for the Python and dbt CI jobs to pass.
+- Uses the GitHub `qa` Environment.
+- Authenticates using the dedicated QA service principal and OAuth M2M.
+- Validates the QA Databricks Asset Bundle.
+- Deploys the QA bundle.
+
+The workflow does not automatically deploy on pull requests. It also does not execute ingestion Jobs, Lakeflow pipelines, or dbt builds as part of the bundle deployment.
+
+### Promotion strategy
+
+```text
+Feature Branch
+      |
+      v
+Pull Request to dev
+      |
+      v
+CI Validation
+      |
+      v
+Merge to dev
+      |
+      v
+Manual Dev Deployment
+      |
+      v
+Dev Validation
+      |
+      v
+Promotion Pull Request: dev -> qa
+      |
+      v
+CI Validation
+      |
+      v
+Merge to qa
+      |
+      v
+Automated QA Deployment
+      |
+      v
+QA Validation
+```
+
+This separates code validation, deployment, and data-platform execution.
+
+### Automated QA deployment results
+
+The first automated QA deployment completed successfully after promotion from `dev` to `qa`.
+
+The GitHub Actions deployment run:
+
+`https://github.com/highfive52/market-data-comparison/actions/runs/51437629621`
+
+The deployment confirmed:
+
+- QA service-principal authentication succeeded.
+- `databricks bundle validate -t qa` completed successfully.
+- `databricks bundle deploy -t qa` completed successfully.
+- The Python wheel was built and uploaded.
+- Bundle files were uploaded to the QA workspace deployment path.
+- Databricks reported seven resources unchanged.
+
+Deployment output:
+
+```text
+Building default...
+Uploading dist/market_data_comparison-0.1.0-py3-none-any.whl...
+Uploading bundle files to /Workspace/Users/eric.r.dyke@gmail.com/.bundle/market-data-comparison/qa/files...
+Files: 66 uploaded, 0 deleted
+Resources: 0 created, 0 changed, 0 deleted, 7 unchanged
+```
+
+The deployment confirms that GitHub Environment secrets, OAuth M2M authentication, bundle validation, and automated QA deployment work successfully.
+
+The bundle deployment itself does not run data ingestion, Lakeflow pipelines, or dbt. Those workloads and their data products are validated separately.
+
+### QA post-deployment Gold validation
+
+Following the automated deployment, the QA Gold validation confirmed:
+
+| Validation area | Result |
+|---|---|
+| Silver source table exists | PASS |
+| Gold target table exists | PASS |
+| Silver source contains required columns | PASS |
+| Gold contains all contract columns | PASS |
+| Gold contains only contract columns | PASS |
+| Gold excludes operational and SCD2 metadata | PASS |
+| Current Silver and Gold total row counts match | PASS |
+| Current Silver and Gold row counts match by provider | PASS |
+| Gold business-key columns are non-null | PASS |
+| Gold business key is unique | PASS |
+| Gold preserves provider and symbol coverage | PASS |
+| Every current Silver contract record exists in Gold | PASS |
+| Gold contains no additional or altered contract records | PASS |
+
+Post-deployment QA data validation:
+
+- Current Silver rows: 12,604.
+- Gold rows: 12,604.
+- Provider count mismatches: 0.
+- Null business keys: 0.
+- Duplicate business-key groups: 0.
+- Current Silver records missing from Gold: 0.
+- Additional or altered Gold records: 0.
+- Total checks: 13.
+- Passed: 13.
+- Failed: 0.
+
+This validation demonstrates that the deployed QA data products satisfy the Gold schema and record-level parity contract.
+
+It is separate from the original manual QA validation and the earlier Phase 2–5 development validation. Historical validation results are retained in their respective phase records.
+
+### Remaining Phase 7 work
+
+The following work remains:
+
+- Orchestrate ingestion, Bronze, Silver, and Gold workloads.
+- Define workload dependencies and execution order.
+- Establish schedules.
+- Configure retry and recovery behavior.
+- Implement operational monitoring and alerting where appropriate.
+- Establish repeatable operational validation workflows.
+- Document end-to-end execution and recovery procedures.
+- Evaluate production promotion and deployment when a production environment is introduced.
+
+Development deployment automation is intentionally deferred. Manual development deployment remains the current operating model.
+
+### Phase 7 deliverables
+
+- [x] Separate development and QA catalogs.
+- [x] Environment-aware Databricks Asset Bundle configuration.
+- [x] QA deployment service principal.
+- [x] QA-scoped permissions.
+- [x] GitHub QA Environment and deployment secrets.
+- [x] GitHub Actions Python CI.
+- [x] Automated Python tests and code quality checks.
+- [x] Python wheel build in CI.
+- [x] dbt parsing for development and QA.
+- [x] Automated QA deployment after promotion.
+- [x] Successful automated QA bundle deployment.
+- [x] Post-deployment QA Gold validation: 13/13 passed.
+- [x] Development deployment procedure documented as manual.
+- [ ] End-to-end workload orchestration.
+- [ ] Workload scheduling.
+- [ ] Retry and recovery procedures.
+- [ ] Operational monitoring and runbook completion.
+
+## 5.8 Subsequent Phases and Deferred Enhancements
+
+| Area | Description | Status |
 |---|---|---|
+| Phase 4 | SCD2 exact-repeat and correction behavior | Deferred |
 | Phase 5 | Gold analytics with dbt | Complete |
 | Phase 6 | Streamlit market-data comparison dashboard | Complete |
-| Phase 7 | Orchestration and operationalization | Not Started |
+| Phase 7A | CI/CD and QA deployment automation | Complete |
+| Phase 7B | Workload orchestration and operationalization | Pending |
+| Production | Production catalog and promotion workflow | Future |
+| Streaming | Continuous market-data ingestion | Future |
+| Advanced analytics | Additional discrepancy and data-quality analysis | Future |
 
-Phase 4 baseline validation is complete, but its SCD2 behavioral tests remain outstanding. Phase 6 should begin with the local-to-Databricks access feasibility test before Streamlit chart implementation. Phase 7 remains deferred until the analytical and dashboard workflows are established.
+The Phase 4 baseline is complete, but its SCD2 behavioral tests remain deferred.
+
+The Phase 7 CI/CD workstream is implemented. Workload orchestration and operationalization remain the next major implementation objectives.
+
 ---
 
 # 6. IMPLEMENTATION PRINCIPLES
@@ -1669,7 +2075,9 @@ Use managed Databricks capabilities for deployment, storage, ingestion, transfor
 - Lakeflow manages Silver transformations and SCD2 history.
 - dbt manages Gold analytical models.
 - Databricks SQL serves analytical queries.
-- Streamlit is the preferred local dashboard interface, subject to successful authenticated access to Databricks Gold data; Databricks SQL dashboards are the fallback.
+- Streamlit is the local dashboard presentation layer.
+- GitHub Actions manages automated code validation and QA deployment.
+- Databricks Asset Bundles manage supported Databricks deployment resources.
 
 Avoid multiple tools managing the same data objects.
 
@@ -1693,13 +2101,17 @@ Only meaningful market attributes determine whether a new historical version is 
 
 Ingestion metadata, processing metadata, and technical lineage do not independently create market-data history.
 
+The intended exact-repeat and correction behavior remains subject to the deferred controlled Phase 4 tests.
+
 ### Trading-session awareness
 
 Provider coverage differences are expected and must be represented explicitly. Silver classifies sessions rather than forcing provider datasets to have identical row counts.
 
 ### Local interface, Databricks data ownership
 
-The preferred Streamlit interface is developed and run locally during development. It reads the authoritative Gold table through Databricks SQL using authenticated, least-privilege access. Do not create a second local system of record or copy Gold data to local storage by default. Validate direct SQL access first; evaluate Delta Sharing only if a concrete requirement is not met by the SQL connection.
+The Streamlit interface is developed and run locally during development. It reads the authoritative Gold table through Databricks SQL using authenticated, least-privilege access.
+
+Do not create a second local system of record or copy Gold data to local storage by default.
 
 ### Cloud execution
 
@@ -1713,6 +2125,22 @@ Complete and validate each phase in the development environment before introduci
 
 Use separate Unity Catalog catalogs for development, QA, and production. Keep application code reusable across environments and manage environment-specific configuration through Databricks Asset Bundles.
 
+Use a dedicated QA service principal with permissions restricted to the QA environment.
+
+### CI/CD and deployment separation
+
+Use GitHub Actions to automate code validation, testing, packaging, dbt project validation, and QA deployment.
+
+Keep CI validation distinct from Databricks workload execution.
+
+The current deployment strategy intentionally uses manual development deployment and automated QA deployment following branch promotion.
+
+### Explicit operational ownership
+
+Databricks owns workload execution and data products. GitHub Actions owns the configured CI/CD workflow. Streamlit consumes Gold data and provides the user interface.
+
+Deployment automation does not imply that ingestion, transformation, or analytical workloads have executed successfully. Those workloads require separate execution and validation evidence.
+
 ---
 
 # 7. PROJECT COMPLETION CRITERIA
@@ -1725,6 +2153,7 @@ The project will be considered complete when:
 - Bronze, Silver, and Gold layers are operational.
 - Trading-session classification is implemented.
 - Ingestion and transformation lineage is available.
+- SCD2 exact-repeat and correction behavior is validated.
 - Provider comparisons are calculated and validated.
 - The Gold market-bar table is queryable through Databricks SQL.
 - The Streamlit application securely connects to Databricks.
@@ -1734,5 +2163,11 @@ The project will be considered complete when:
 - The Cross-Symbol Analysis page is functional.
 - Provider comparison calculations are validated.
 - Application and integration tests pass.
+- Development and QA environments are independently deployable.
+- CI checks and automated QA deployment are operational.
+- Workload orchestration and scheduling are implemented and validated.
+- Retry, recovery, and operational monitoring procedures are documented.
 - User acceptance criteria are satisfied.
 - Deployment and operational documentation are complete.
+
+Production deployment, continuous streaming ingestion, and additional analytical enhancements may be pursued as future extensions beyond the initial project completion scope.
