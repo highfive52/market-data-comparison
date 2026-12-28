@@ -1,19 +1,10 @@
 """AI Search retrieval for SEC filing research."""
 
-from pathlib import Path
 from typing import Any
 
-from dotenv import load_dotenv
+from connection import get_databricks_credentials
 
 import streamlit as st
-
-try:
-    from connection import get_databricks_credentials
-except ImportError:
-    from streamlit.connection import get_databricks_credentials
-
-STREAMLIT_DIR = Path(__file__).resolve().parents[1]
-load_dotenv(STREAMLIT_DIR / ".env")
 
 ENDPOINT_NAME = "learn_academy_search"
 INDEX_NAME = "mdc_dev.silver.sec_retrieval_index"
@@ -43,6 +34,7 @@ def get_search_index():
     from databricks.ai_search.client import AISearchClient
 
     credentials = get_databricks_credentials()
+
     client = AISearchClient(
         workspace_url=credentials["host"],
         service_principal_client_id=credentials["client_id"],
@@ -53,6 +45,7 @@ def get_search_index():
             "vector-search:read",
         ],
     )
+
     return client.get_index(
         endpoint_name=ENDPOINT_NAME,
         index_name=INDEX_NAME,
@@ -67,6 +60,7 @@ def search_sec_filings(
 ) -> dict[str, Any]:
     """Retrieve relevant SEC filing records."""
     index = get_search_index()
+
     kwargs: dict[str, Any] = {
         "query_text": question,
         "columns": RESULT_COLUMNS,
@@ -74,6 +68,7 @@ def search_sec_filings(
         "query_type": "FULL_TEXT",
         "debug_level": 1,
     }
+
     filters = _build_filters(tickers=tickers, forms=forms)
     if filters:
         kwargs["filters"] = filters
