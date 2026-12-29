@@ -18,6 +18,14 @@ Ingest SEC company filings, convert documents into structured content, extract n
 
 Both workflows are accessible through a unified Streamlit application.
 
+## Live Application
+
+Explore the deployed Streamlit application:
+
+**[Market Data Comparison](https://market-data-comparison-hqoyrkdpnmh2rkkaf9agse.streamlit.app/)**
+
+The application provides interactive market data analytics, provider comparisons, cross-symbol analysis, and SEC filing research powered by Databricks AI Search and Model Serving.
+
 ## Features
 
 ### Market Data Analytics

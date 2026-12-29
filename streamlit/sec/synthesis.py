@@ -2,24 +2,18 @@
 
 import base64
 import json
-import os
 import time
 import urllib.parse
 import urllib.request
 
 import pandas as pd
+from connection import get_databricks_credentials, get_setting
 from databricks.sdk import WorkspaceClient
 from databricks.sdk.config import Config
 from databricks.sdk.service.serving import ChatMessage, ChatMessageRole
 
 import streamlit as st
 
-try:
-    from connection import get_databricks_credentials
-except ImportError:
-    from streamlit.connection import get_databricks_credentials
-
-DEFAULT_SERVING_ENDPOINT = "databricks-meta-llama-3-3-70b-instruct"
 DEFAULT_OAUTH_SCOPES = [
     "model-serving",
     "model-serving-inference",
@@ -30,8 +24,11 @@ TOKEN_REFRESH_BUFFER_SECONDS = 60
 
 
 def get_serving_endpoint() -> str:
-    endpoint = (os.getenv("DATABRICKS_SERVING_ENDPOINT") or "").strip()
-    return endpoint or DEFAULT_SERVING_ENDPOINT
+    """Return the configured Databricks Model Serving endpoint."""
+    endpoint = (get_setting("DATABRICKS_SERVING_ENDPOINT") or "").strip()
+    if not endpoint:
+        raise RuntimeError("Missing DATABRICKS_SERVING_ENDPOINT configuration.")
+    return endpoint
 
 
 def _mint_scoped_oauth_token(

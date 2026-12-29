@@ -10,7 +10,11 @@ st.caption(f"Databricks Gold source: `{TABLE_NAME}`")
 missing_variables = get_missing_configuration()
 
 if missing_variables:
-    st.error("Missing Databricks configuration. Check streamlit/.env.")
+    st.error("Missing required application configuration.")
+    st.caption(
+        "Configure these values in streamlit/.env for local development "
+        "or in Streamlit Community Cloud app secrets for deployment."
+    )
     st.code("\n".join(missing_variables))
     st.stop()
 
@@ -18,7 +22,7 @@ try:
     with st.spinner("Connecting to Databricks and querying Gold..."):
         total_rows, df = load_gold_data()
 
-except (DatabricksSqlError, KeyError, OSError, ValueError) as exc:
+except (DatabricksSqlError, KeyError, OSError, ValueError, RuntimeError) as exc:
     st.error("Unable to connect to Databricks or query the Gold table.")
     st.exception(exc)
     st.stop()
